@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="niika-version" content="@@VERSION@@">
+<meta name="hilog-version" content="@@PLUGIN@@">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@SRI@@'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niika · HiLog 工作台</title>
+<style>@@STYLE@@</style>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#106f70" rx="9"/><path d="M7 24V8h4l10 10V8h4v16h-4L11 14v10z" fill="#f5fffb"/><path d="M21 8h4v6l-4 4zM7 18l4-4v10H7z" fill="#83dfd2"/></svg>Niika</div>
+  <span class="mastline"></span><h1>HiLog 工作台</h1>
+  <span class="stretch"></span>
+  <span class="privacy"><i data-icon="shield"></i>本地只读</span>
+  <button id="help" class="iconbtn" aria-label="查看使用说明" title="使用说明与快捷键"><i data-icon="help"></i></button>
+  <button id="paste" class="secondary"><i data-icon="clipboard"></i><span>粘贴文本</span></button>
+  <button id="open" class="primary" aria-keyshortcuts="Control+O" title="打开日志 (Ctrl+O)"><i data-icon="folder"></i>打开日志</button>
+  <input id="file" type="file" accept=".txt,.log,text/plain" hidden>
+</header>
+<main>
+  <section class="toolbar" aria-label="数据源与搜索">
+    <div class="source-wrap">
+      <button id="source" aria-expanded="false" aria-controls="sources">
+        <i data-icon="file"></i><span id="source-name"></span><span id="source-badge">样例</span><i data-icon="down"></i>
+      </button>
+      <div id="sources" class="menu" hidden>
+        <small>内置合成日志</small>
+        <button data-sample="album">相册冷启动.log<span>解码与重试</span></button>
+        <button data-sample="night">跨日同步.log<span>跨午夜与重复行</span></button>
+        <hr><button id="empty-file"><i data-icon="clear"></i>清空当前视图</button>
+      </div>
+    </div>
+    <div class="search">
+      <i data-icon="search"></i><input type="text" id="query" aria-label="搜索原始日志" placeholder="搜索日志内容、标签或进程号" autocomplete="off" spellcheck="false" maxlength="2000" aria-keyshortcuts="Control+F">
+      <button id="clear-query" class="tiny" aria-label="清空搜索" hidden><i data-icon="close"></i></button>
+      <button id="case" class="tiny aa" aria-label="区分大小写" aria-pressed="false" title="区分大小写">Aa</button>
+      <kbd>Ctrl F</kbd>
+    </div>
+    <button id="advanced" class="secondary" aria-expanded="false" aria-controls="conditions"><i data-icon="filter"></i>筛选<span id="filter-count" hidden></span></button>
+    <button id="bookmarks" class="secondary" aria-pressed="false" title="只看本次打开后的标记"><i data-icon="bookmark"></i>标记<span id="bookmark-count">0</span></button>
+  </section>
+  <form id="conditions" hidden>
+    <label>标签 Tag<input list="known-tags" name="tag" placeholder="精确匹配" autocomplete="off"></label>
+    <label>进程 PID<input name="pid" list="known-pids" inputmode="numeric" placeholder="全部进程" autocomplete="off"></label>
+    <label>线程 TID<input name="tid" list="known-tids" inputmode="numeric" placeholder="全部线程" autocomplete="off"></label>
+    <label>域 Domain<input name="domain" list="known-domains" placeholder="全部域" autocomplete="off"></label>
+    <label>排除内容<input name="exclude" placeholder="不含以下文本" autocomplete="off" maxlength="2000"></label>
+    <label>起始时刻<input name="start" placeholder="HH:mm:ss.SSS" autocomplete="off" maxlength="12"></label>
+    <label>结束时刻<input name="end" placeholder="支持跨午夜" autocomplete="off" maxlength="12"></label>
+    <div class="form-actions"><button type="button" id="clear-fields" class="subtle">重置条件</button><button type="submit" class="primary">应用筛选</button></div>
+    <div id="field-error" role="alert" hidden></div>
+    <datalist id="known-tags"></datalist><datalist id="known-pids"></datalist><datalist id="known-tids"></datalist><datalist id="known-domains"></datalist>
+  </form>
+  <div id="filters" hidden></div>
+  <section id="overview" aria-label="日志概览">
+    <div class="overview-head">
+      <h2>日志分布</h2><span id="resolution"></span>
+      <div id="levels" role="group" aria-label="按级别筛选，支持多选"></div>
+      <button class="tiny" id="collapse" title="收起分布图" aria-label="收起分布图" aria-expanded="true"><i data-icon="up"></i></button>
+    </div>
+    <div id="timechart">
+      <div id="plot" aria-label="按时间选择日志，可点击或拖选"></div><div id="axis"></div>
+      <div id="plot-tip" role="tooltip" hidden></div>
+    </div>
+    <div id="time-empty" hidden>没有可用时间戳，原文仍可搜索。</div>
+  </section>
+  <section class="split" aria-label="匹配的日志和详情" id="split">
+    <section id="log-area">
+      <div class="panel-head">
+        <h2>日志列表</h2><span class="count" id="matches" aria-live="polite"></span>
+        <span class="stretch"></span><button class="subtle" id="reset" disabled><i data-icon="reset"></i>重置筛选</button>
+        <button class="tiny" id="show-detail" aria-label="打开日志详情" title="打开详情" hidden><i data-icon="panel"></i></button>
+      </div>
+      <div id="table-head" class="cols" aria-hidden="true">
+        <span></span><span>时间</span><span>级别</span><span class="pid-col">PID</span><span>标签</span><span>内容</span>
+      </div>
+      <div id="table-body" tabindex="0" role="region" aria-label="日志记录，方向键上下切换，B 标记">
+        <div id="spacer"></div><div id="rows"></div>
+        <div class="empty" id="no-match" hidden><i data-icon="search"></i><strong id="empty-title"></strong><button id="recover" class="secondary"></button></div>
+      </div>
+    </section>
+    <aside id="inspector" aria-label="选中日志">
+      <div class="panel-head"><h2>日志详情</h2><span class="stretch"></span>
+        <button id="back" class="tiny" aria-label="上一条日志" title="上一条 (↑)"><i data-icon="up"></i></button>
+        <button id="next" class="tiny" aria-label="下一条日志" title="下一条 (↓)"><i data-icon="down"></i></button>
+        <button id="close-detail" class="tiny" aria-label="关闭详情" title="关闭详情"><i data-icon="close"></i></button>
+      </div>
+      <div id="detail-body"></div>
+    </aside>
+  </section>
+</main>
+<footer><span id="source-status"></span><span id="unparsed"></span><span class="stretch"></span>
+ <span class="shortcuts">↑ ↓ 选择　 B 标记　 Esc 关闭面板</span><button class="subtle" id="about">Niika <span id="ver"></span></button>
+</footer>
+<dialog id="paste-dialog">
+  <div class="dialog-head"><h2>粘贴日志文本</h2><button class="tiny" data-dismiss aria-label="关闭"><i data-icon="close"></i></button></div>
+  <p>文本只在本次窗口中处理。只粘贴已获授权、去除敏感信息的日志。</p>
+  <textarea id="pasted" spellcheck="false" placeholder="粘贴 HiLog 文本，每行一条"></textarea>
+  <div class="error" role="alert" id="paste-error" hidden></div>
+  <div class="dialog-actions"><button class="secondary" data-dismiss>取消</button><button id="load-paste" class="primary">分析文本</button></div>
+</dialog>
+<dialog id="help-dialog">
+  <div class="dialog-head"><h2>使用 HiLog 工作台</h2><button class="tiny" data-dismiss aria-label="关闭"><i data-icon="close"></i></button></div>
+  <p><b>打开数据</b>　选择合法取得的 UTF-8 .log 或 .txt，也可以粘贴文本。单次最多 16 MiB、12 万行。换源会清空本次标记。</p>
+  <p><b>缩小范围</b>　点击级别可多选。点击或拖选分布图可限定时刻。柱高表示日志数，灰底为原始分布。同一时刻跨日合并。无时刻的行在时间筛选时会排除。</p>
+  <p><b>核对证据</b>　列表保持文件顺序，点选标签、进程或域可追加条件。详情中的相邻行来自未筛选原文。未识别行和重复行均保留。</p>
+  <p><b>本地只读</b>　页面不发送日志，不连接设备。原文未脱敏。仅在显式操作后将内容复制到系统剪贴板。</p>
+  <div class="keyline"><kbd>Ctrl O</kbd> 打开　 <kbd>Ctrl F</kbd> 搜索　 <kbd>↑ ↓</kbd> 切换　 <kbd>B</kbd> 标记</div>
+  <p id="info-version"></p>
+  <div class="dialog-actions"><button class="primary" data-dismiss>知道了</button></div>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script>@@MAIN@@</script>
+</body>
+</html>

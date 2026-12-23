@@ -1,0 +1,39 @@
+.pg-scope .pg-top .pg-signal {padding:0 9px;font-size:12px;min-height:28px;line-height:1.4;gap:6px;white-space:nowrap}
+.pg-scope .pg-top .pg-flag{color:var(--amber);background:var(--warnbg)}
+.pg-scope .pg-top button.pg-connect{display:flex;align-items:center;gap:7px;color:var(--sub);border-radius:6px;font-size:12px;min-height:28px;padding:0 5px}
+.pg-scope .pg-top button.pg-connect:hover{background:var(--canvas)}
+.pg-brief{width:min(660px,95%);max-height:93%;padding:18px 24px}
+.pg-brief h3{font-size:14px;margin:6px 0}
+.pg-brief header{margin-bottom:6px;color:var(--teal)}
+.pg-brief h2{color:var(--ink)}
+.pg-brief-numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;background:var(--soft);padding:13px 17px;border-radius:11px}
+.pg-brief-numbers>div{display:flex;flex-direction:column;align-items:center;gap:3px}
+.pg-brief-numbers b{font:550 23px/1.2 var(--serif);color:var(--teal)}
+.pg-brief-numbers span,.pg-brief-list p,.pg-brief-foot,.pg-service p{font-size:12px;color:var(--sub)}
+.pg-brief-list{margin:15px 0 6px}
+.pg-brief-list p,.pg-brief-foot{margin-top:8px}
+.pg-brief-list .pg-btn.quiet{min-height:28px;font-size:12px}
+.pg-scope .pg-feed-row{display:grid;align-items:center;width:100%;border-bottom:1px solid var(--rule);grid-template-columns:68px 1fr minmax(70px,32%) 14px;gap:9px;text-align:left;color:var(--sub);padding:9px 0;font-size:12px}
+.pg-feed-row b,.pg-feed-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-feed-row b{color:var(--ink);font-weight:550;font-size:13px}
+.pg-feed-row span:not(.pg-code){text-align:right}
+.pg-feed-row:hover b{color:var(--teal)}
+.pg-signal-box{display:flex;align-items:center;gap:7px;flex-wrap:wrap;background:var(--warnbg);border:1px solid var(--hotline);color:var(--amber);border-radius:10px;padding:9px 12px;margin-bottom:8px}
+.pg-signal-box .pg-btn{margin-left:auto}
+.pg-service-list{margin:12px 0}
+.pg-service{padding:10px 0;border-top:1px solid var(--line)}
+.pg-service .pg-pill{font-size:11px;padding:1px 5px}
+.pg-service p{margin:4px 0 0}
+@container pg (max-width:700px){
+ .pg-top .pg-connect span{display:none}
+ .pg-scope .pg-top .pg-signal{padding:0 5px}
+ .pg-brief{padding:13px}
+ .pg-brief-numbers{padding:10px 6px}
+ .pg-brief-numbers span{font-size:11px}
+}
+@container pg (max-width:450px){
+ .pg-top .pg-slash,.pg-top .pg-slash+span{display:none}
+ .pg-brief-numbers{grid-template-columns:repeat(2,1fr)}
+ .pg-scope .pg-feed-row{grid-template-columns:56px 1fr 14px}
+ .pg-feed-row span:not(.pg-code){display:none}
+}

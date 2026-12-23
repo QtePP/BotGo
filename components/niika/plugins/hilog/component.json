@@ -1,0 +1,7 @@
+{
+  "id": "hilog",
+  "version": "0.1.0",
+  "sdk": "1.0.0",
+  "entry": "index.mjs",
+  "files": ["index.mjs", "engine.mjs"]
+}

@@ -1,0 +1,43 @@
+const paths={
+  brand:'M4 19V5h10a5 5 0 0 1 0 10H9V9h5M14 19h5',
+  home:'M3 10 12 3l9 7v10H3z M9 20v-6h6v6',
+  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  overview:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M9 4v16M15 4v16',
+  agent:'M12 3a10 10 0 0 0 9 9 10 10 0 0 0-9 9 10 10 0 0 0-9-9 10 10 0 0 0 9-9Z M19 2v5m-2.5-2.5h5',
+  todos:'M9 5H6a2 2 0 0 0-2 2v13h16V7q0-2-2-2h-3M9 3h6v4H9z M8 13l3 3 5-6',
+  ops:'M2 13h5l3-10 4 18 3-11 2 3h3',
+  portals:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4q-1 0-1-1V5q0-1 1-1Z M3 9h18M9 9v11',
+  studio:'m4 15 11-11 5 5-11 11H4ZM13 6l5 5 M14 20h7',
+  cases:'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1ZM12 6v14',
+  search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 6 5 5',
+  filter:'M3 5h18M6 12h12M10 19h4',arrow:'M4 12h16m-6-6 6 6-6 6',
+  right:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',close:'m6 6 12 12 M18 6 6 18',plus:'M12 4v16M4 12h16',
+  check:'m4 12 5 5L20 6',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2',
+  bot:'M4 7h16v13H4zM12 3v4M8 12v2M16 12v2M2 11v4M22 11v4',
+  play:'M6 3l15 9-15 9z',pause:'M7 4v16M17 4v16',refresh:'M4 10a8 8 0 0 1 14-3l2 3m0-5v5h-5M20 14A8 8 0 0 1 6 17l-2-3m0 5v-5h5',
+  send:'m3 11 18-8-7 18-3-7z M11 14 21 3',monitor:'M2 4h20v13H2ZM12 17v4M7 21h10',
+  server:'M3 4h18v6H3z M3 14h18v6H3z M6 7h2M6 17h2',copy:'M10 8h10v13H8V8z M4 15H3V3h12v2',
+  file:'M5 2h9l5 5v15H5z M13 2v6h6M8 12h8M8 16h6',folder:'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v10H2Z',
+  star:'m12 3 2.9 6 6.6.9-4.8 4.7 1.2 6.4L12 18l-5.9 3 1.2-6.4-4.8-4.7L9.1 9Z',
+  trash:'M4 7h16M7 7v14h10V7M9 3h6v4M10 11v6M14 11v6',
+  phone:'M7 2h10a1 1 0 0 1 1 1v18H6V3q0-1 1-1M11 18h2',layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  code:'m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18',
+  link:'M9 14 15 8M8 9l3-3 2-2a5 5 0 0 1 7 7l-2 2M16 15l-5 5a5 5 0 1 1-7-7l2-2',
+  shield:'M12 2 4 5v6q0 8 8 11 8-3 8-11V5zm-4 10 3 3 5-6',chart:'M4 20V9M12 20V4M20 20v-7',
+  branch:'M6 8v8m2 0c0-6 10-1 10-8M9 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  log:'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4',chat:'M4 17a8 8 0 0 1 4-14h8a8 8 0 0 1 0 16H8l-5 3zM8 9h8m-8 4h5',
+  alert:'M12 3 2 20h20ZM12 9v4m0 3v.5',
+  settings:'M3 7h5m5 0h8M3 17h10m5 0h3 M8 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0 M13 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  user:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0',
+  pin:'M9 3h9l-2 6 3 5H5l3-5ZM12 14v7',
+  download:'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',expand:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+  list:'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
+  focus:'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 5 2q-2 1-2 3m0 3v.3',
+  bolt:'M13 2 4 14h7l-1 8 10-12h-7z',
+  circle:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z'
+};
+Object.assign(paths,{chevron:paths.right,spark:paths.agent,book:paths.cases,checklist:paths.todos});
+export function drawPath(n){return Object.hasOwn(paths,n)?paths[n]:paths.circle}
+export function icon(n,size=16){return '<svg width="'+Number(size)+'" height="'+Number(size)+'" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true"><path d="'+drawPath(n)+'"/></svg>'}
+export function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])}

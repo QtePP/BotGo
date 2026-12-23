@@ -1,0 +1,35 @@
+# Niika / PaymentGo 桌面工作台
+
+Windows 私有联调版 0.2.0。独立 WinForms 窗口加载 WebView2，使用 [官方 DeepSeek Harness 源码 e018ed8b](https://github.com/deepseek-ai/deepseek-harness/tree/e018ed8b99eca2bef24dcd5299146e4e9ab002c4) 构建的 React 页面与 Node 后端。上游版本是 0.4.0-alpha.1。此仓保留通用实现，许可为 UNLICENSED，仅限私有评审。
+
+## 先跑桌面
+
+选 Windows 对应架构的已核验便携包，完整解压到短路径，打开 `PaymentGo.exe`。应用依赖现有 .NET Framework 4.8 和 WebView2 Evergreen。保留同目录的 runtime 和 DLL。不要在压缩包中直接运行，不需要系统 Node。包未签名，如被组织策略阻止，应转交软件管理员审核。
+
+1. 交付概览按业务、阶段和版本筛选 51 个合成需求。打开 PG-251，在原型工坊改文案、保存 v2、生成 PRD，再确认是否交接。
+2. 在 SuperAgent 选 PG-251，发送“汇报进度”。官方对话会调用本地只读工具。用“写入演练”测试原生审批，操作仅影响本会话的内存计数。
+3. 打开我的待办中的私聊协作，给同一位虚构人员模拟发送 PG-251 和 PG-253 的两条问题。无引用的回复单独待分拣，精确引用才能归到原问题。只有原会话已绑定的回复能打开续接草稿，需本人确认提交。
+4. 运行中心显示真实会话事件、智能体编队和演练 Bot。右上角“向我汇报”展示本机执行和待核对审批。工具事件未到齐时不确认执行成功。
+5. 在快捷入口的门户库中试用接管、暂停、交还、DSH 核对与回执取回。标签、版本或操作权变化后，旧结果不能直接写入。鸿蒙设备页使用合成控件树和回放数据。
+6. 侧栏 HiLog 是独立插件。其只读引擎与工作台源码在 [components/niika](components/niika)。使用自带合成日志即可验收。不要导入任何真实企业数据。
+
+## 联调边界
+
+- 每次启动由宿主创建受控子进程。默认数据根在 `%LOCALAPPDATA%\PaymentGoReview`，与其他 DSH 桌面程序隔离。WebView2 使用隔离的 InPrivate 环境。退出停止自有后端，工作台 SQLite 和会话保留。测试使用独立临时根。
+- 真实执行到 DSH 的 Session、消息、流式事件、Cordis 工具、审批、SQLite、监控与回执。本地规则模型负责产生合成回复。没有使用外部模型和真实消息通道。
+- 上游无原生 `runReceiptId` 字段。本机以真实请求 ID、会话 ID、回合、消息 ID 和事件序号派生可复算的回执。缺失、中断、错绑、失败均不发成功回执。详见[回执核对](docs/receipts.md)。
+- 私聊、门户、设备、身份、模型流量和远端 Bot 为演练。双端联调用固定合成码，不能证明对端身份，也不会授予权限。禁用终端、登录、市场、远程连接等入口。宿主仍以当前系统用户权限运行，测试根和 UI 策略不能代替操作系统沙箱。
+- 不含内网代码、企业连接设置、用户凭据、历史库、桌面安装程序或签名材料。正式部署、软件授权及企业插件单独验收。
+
+## 核验与构建
+
+[云 Windows 核验](docs/cloud-windows.md) · [官方源码](docs/upstream.md) · [Windows 依赖](docs/windows-source.md) · [桌面构建](docs/build.md) · [插件接口](docs/connectors.md)
+
+已提交浏览器插件的运行文件和构建源。只跑离线纯逻辑测试可使用已有的 Node 24.24.0，在项目根目录执行以下命令。
+
+```sh
+node --test tests/*.test.mjs
+node components/niika/scripts/check.mjs
+```
+
+`node scripts/build.mjs` 使用 esbuild 0.25.12，可以通过 PG_ESBUILD 指向已有模块。CI 或云端只能在明确获准的隔离测试机执行。请勿把交接码、浏览器数据目录、环境变量、真实对话、设备日志和截图放入提交。

@@ -1,0 +1,21 @@
+{
+  "upstream": "https://github.com/deepseek-ai/deepseek-harness",
+  "sourceCommit": "e018ed8b99eca2bef24dcd5299146e4e9ab002c4",
+  "registry": "https://registry.npmjs.org/",
+  "dsh": "0.4.0-alpha.1",
+  "files": {
+    "source-graph.json": "92a62ddf48d544bf65d9be43d4ee0267775d5562431db74da050857829c1bd97",
+    "external-x64.json": "37ec7ce93543da8034d168255baceb604fe93168fbe6a8bb35b019063b588ed3",
+    "external-arm64.json": "f55ce5d1e7aef607b95236eb6ecb41597e32794161eb0acf3f2518659055fa9d"
+  },
+  "source": {
+    "arm64": {
+      "files": 12142,
+      "fileListSha256": "daccd1028735fa5e8f78ca42ca43db853896a67ef9d11c90e89f5badb1018375"
+    },
+    "x64": {
+      "files": 12149,
+      "fileListSha256": "617d64c746a7c788698d36e6db6233ace32da527904a514430a49ca4b1e2c495"
+    }
+  }
+}

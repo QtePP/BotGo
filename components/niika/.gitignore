@@ -1,0 +1,16 @@
+/dist/
+/out/
+.cache/
+node_modules/
+*.log
+*.nupkg
+*.dll
+*.exe
+*.user
+*.pdb
+*.sqlite*
+*.env
+.DS_Store
+niika-screen.png
+niika-check.json
+niika-demo-*/

@@ -1,0 +1,4 @@
+# Optional. This overlay contributes one main panel and a dedicated sidebar entry.
+- insert:
+    - id: niika-hilog
+      name: '@paymentgo/hilog'

@@ -1,0 +1,68 @@
+.xfer-root {
+  display: grid;
+  gap: 14px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.xfer-root h3, .xfer-root p, .xfer-history ol { margin: 0; }
+.xfer-root h3, .xfer-line, .xfer-intro {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.xfer-root h3 { font-size: 15px; font-weight: 650; }
+.xfer-root h3 svg { color: var(--teal); }
+.xfer-line { flex-wrap: wrap; }
+.xfer-root p, .xfer-history time, .xfer-history code { color: var(--sub); }
+.xfer-intro { justify-content: space-between; gap: 16px; padding: 4px 0; }
+.xfer-intro h3 { margin-bottom: 4px; }
+.xfer-root label { display: grid; gap: 5px; min-width: 0; color: var(--sub); font-size: 12px; }
+.xfer-root .pg-input {
+  width: 100%;
+  min-width: 0;
+  font: 13px/1.55 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  letter-spacing: .01em;
+}
+.xfer-root textarea.pg-input { height: auto; min-height: 80px; resize: vertical; }
+.xfer-root .pg-input[readonly] { cursor: text; user-select: text; background: var(--canvas); }
+.xfer-root .xfer-pair { flex: 0 0 190px; }
+.xfer-pair .pg-input[readonly] { background: var(--soft); color: var(--teal); font-weight: 600; font-size: 16px; }
+.xfer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.xfer-box { display: grid; min-width: 0; gap: 12px; padding: 18px; }
+.xfer-note {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.xfer-note strong, .xfer-verify strong { color: var(--teal); }
+.xfer-verify .xfer-code { max-width: 800px; }
+.xfer-root .xfer-error {
+  padding: 10px 14px;
+  border-left: 3px solid var(--amber);
+  color: var(--red);
+  background: var(--paper);
+}
+.xfer-history ol { list-style: none; padding: 0; }
+.xfer-history li { display: grid; grid-template-columns: 160px 1fr auto; gap: 12px; padding: 9px 0; }
+.xfer-history li + li { border-top: 1px solid var(--line); }
+.xfer-history li:last-child { padding-bottom: 0; }
+.xfer-history time, .xfer-history code { font-size: 12px; font-variant-numeric: tabular-nums; }
+.xfer-history code { font-family: var(--mono); }
+.xfer-root :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+@container (max-width: 690px) {
+  .xfer-grid { grid-template-columns: minmax(0, 1fr); }
+  .xfer-intro { flex-wrap: wrap; }
+  .xfer-history li { display: flex; flex-wrap: wrap; gap: 8px; }
+}

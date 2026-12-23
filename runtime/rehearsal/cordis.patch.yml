@@ -1,0 +1,60 @@
+# Apply last to a clean, isolated dsh web profile (0.4.0-alpha.1).
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+- id: llm-pi-ai
+  disabled: true
+- id: session-title-llm
+  disabled: true
+- id: agent-default-model
+  config:
+    provider: paymentgo-local
+    model: paymentgo-rehearsal
+
+# Allow two in-memory tools and three optional scoped workbench readers.
+- id: tool-registry-native
+  config:
+    allow: [paymentgo_inspect, paymentgo_increment, paymentgo_report, paymentgo_handoff, paymentgo_portal]
+- id: approval
+  config:
+    policy: ask
+- id: sandbox-policy
+  config:
+    mode: read-only
+    workspaceRoot: !!js process.cwd()
+- id: preset-standard
+  config:
+    id: standard
+    name: PaymentGo 本地演练
+    order: 1
+    plugins:
+      - id: persona
+        name: '@deepseek-ai/dsh-persona'
+        config:
+          prefix: PaymentGo 本地演练。可读取隔离工作台的进度摘要、核对本会话接收的交接或主需求的内置合成门户，也可使用会话内存计数器。
+          complete: true
+          includeRuntimeContext: false
+- id: preset-chat
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-ptc
+  disabled: true
+- id: preset-cordis
+  disabled: true
+- id: cua-runtime
+  disabled: true
+- id: ui-cua
+  disabled: true
+
+- id: session-telemetry-otel
+  disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
+
+- insert:
+    - id: paymentgo-rehearsal
+      name: './index.mjs'

@@ -45,4 +45,4 @@ export function apply(ctx) {
 
 在项目根目录运行 `node --test tests/connectors.test.mjs` 即可执行四项离线测试。已备好项目运行时的环境可在 Git Bash 中运行 `PG_CONNECTORS_HTTP_TEST=1 node --test tests/connectors.test.mjs`，额外执行一项临时回环端口测试。
 
-[回环测试](../tests/connectors.test.mjs) 使用 Node.js 24.24.0、Cordis 4.2.1 和 DSH WebServer 0.3.0-rc.4 的实际注册、认证分发、HTTP 处理和卸载流程。认证决策与事件由测试合成。已验证未登录 401、非所有者 403、缺少标记 403、POST 405、所有者 GET 200、重启后计数清零和卸载后 404。未使用真实账号，未连接企业服务、模型或设备。
+[回环测试](../tests/connectors.test.mjs) 使用 Node.js 24.24.0、Cordis 4.2.2-alpha.3 和 DSH WebServer 0.4.0-alpha.1 的实际注册、认证分发、HTTP 处理和卸载流程。认证决策与事件由测试合成。已验证未登录 401、非所有者 403、缺少标记 403、POST 405、所有者 GET 200、重启后计数清零和卸载后 404。未使用真实账号，未连接企业服务、模型或设备。

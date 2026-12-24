@@ -14,31 +14,46 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PaymentGo")]
 [assembly: AssemblyProduct("PaymentGo")]
+#if PAYMENTGO_UAT
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+#else
 [assembly: AssemblyVersion("0.2.1.0")]
 [assembly: AssemblyFileVersion("0.2.1.0")]
+#endif
 
 namespace PaymentGo
 {
-    internal static class Program
+    internal static partial class Program
     {
+#if PAYMENTGO_UAT
+        internal static bool Checking { get { return false; } }
+        internal static bool NearDeadline { get { return false; } }
+#else
         internal static bool Checking;
         internal static bool RecoveryTest { get; private set; }
         internal static PairTest Pair;
         internal static int CssWidth, CssHeight;
+        internal static string OutputFolder;
+#endif
         internal static double ZoomFactor;
-        internal static string Architecture, Root, ProfilePath, OutputFolder, Runtime;
+        internal static string Architecture, Root, ProfilePath, Runtime;
         internal static int BrowserPid;
         internal static Process Browser;
         internal static bool InPrivate, Loaded, Isolated;
         internal static RuntimeJob Service { get; private set; } = new RuntimeJob();
+#if !PAYMENTGO_UAT
         internal static bool Restarted { get; private set; }
         internal static readonly List<string> Screenshots = new List<string>();
         internal static Dictionary<string, object> Result;
+#endif
         internal static volatile string Stage = "启动", Failure;
         internal static int Blocked;
-        internal static EventWaitHandle Reopen;
-        private static bool browserExited, removed, ownsTestRoot;
+        private static bool browserExited;
         private static Task shutdown;
+#if !PAYMENTGO_UAT
+        internal static EventWaitHandle Reopen;
+        private static bool removed, ownsTestRoot;
         private static long nodeWaitMs, browserWaitMs;
         private static bool standardTest, guardRejected, guardClean, recoveryJobReaped;
         private static RuntimeJob guardProbe;
@@ -51,6 +66,7 @@ namespace PaymentGo
         private static readonly Stopwatch elapsed = Stopwatch.StartNew();
         internal static bool NearDeadline { get { return Checking && elapsed.ElapsedMilliseconds >= 155000; } }
 
+#endif
         [STAThread]
         private static int Main(string[] args)
         {
@@ -58,6 +74,9 @@ namespace PaymentGo
             // path implementation for this process, including cleanup of deep test roots.
             AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
             AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+#if PAYMENTGO_UAT
+            return RunUat(args);
+#else
             string role = args.Length == 1 && args[0] == "--pair-test-a" ? "A" :
                 args.Length == 1 && args[0] == "--pair-test-b" ? "B" : null;
             standardTest = args.Length == 1 && args[0] == "--self-test";
@@ -141,6 +160,7 @@ namespace PaymentGo
                 }
                 catch (Exception) { return 2; }
             }
+#endif
         }
 
         internal static string Folder(string parent, string name)
@@ -150,6 +170,7 @@ namespace PaymentGo
             return folder.FullName;
         }
 
+#if !PAYMENTGO_UAT
         private static void RunOwner()
         {
             string key;
@@ -233,6 +254,7 @@ namespace PaymentGo
             return data != null && data.TryGetValue("restart", out value) && true.Equals(value);
         }
 
+#endif
         // One shutdown task per owned round. Normal closing awaits it while the STA is pumping.
         // Startup failures and system shutdowns also join it before releasing the root lock.
         internal static Task DrainAsync()
@@ -240,6 +262,7 @@ namespace PaymentGo
             return shutdown ?? (shutdown = Task.Run((Action)StopOwnedProcesses));
         }
 
+#if !PAYMENTGO_UAT
         private static void RunRound()
         {
             shutdown = null;
@@ -290,9 +313,12 @@ namespace PaymentGo
             using (var window = new MainWindow()) Application.Run(window);
         }
 
+#endif
         private static void StopOwnedProcesses()
         {
+#if !PAYMENTGO_UAT
             var elapsed = Stopwatch.StartNew();
+#endif
             try
             {
                 Service.Dispose();
@@ -300,14 +326,19 @@ namespace PaymentGo
                     Failure = Failure ?? "本地服务未正常退出。重新打开后请检查最后一项任务的状态。";
             }
             catch (Exception error) { RecordFailure(error); }
+#if !PAYMENTGO_UAT
             nodeWaitMs = elapsed.ElapsedMilliseconds;
-            if (Browser == null) return;
             elapsed.Restart();
+#endif
+            if (Browser == null) return;
             using (Browser) browserExited = Browser.WaitForExit(6000);
+#if !PAYMENTGO_UAT
             browserWaitMs = elapsed.ElapsedMilliseconds;
+#endif
             if (!Checking && !browserExited) Failure = Failure ?? "浏览器退出尚未确认，请先检查正在运行的窗口。";
         }
 
+#if !PAYMENTGO_UAT
         private static void Cleanup()
         {
             if (!Checking || !ownsTestRoot || (Browser != null && !browserExited) || (Service.Pid != 0 && !Service.JobEmpty)
@@ -336,6 +367,7 @@ namespace PaymentGo
             return data != null && data.TryGetValue("ok", out value) && true.Equals(value);
         }
 
+#endif
         internal static void RecordFailure(Exception exception)
         {
             var error = exception.GetBaseException();
@@ -345,6 +377,7 @@ namespace PaymentGo
             Failure = Failure ?? Stage + "失败（" + error.GetType().Name + " " + code + "）。";
         }
 
+#if !PAYMENTGO_UAT
         private static void WriteReport(object value)
         {
             lock (reportLock)
@@ -370,6 +403,7 @@ namespace PaymentGo
             finally { Environment.Exit(124); }
         }
 
+#endif
         [StructLayout(LayoutKind.Sequential)]
         private struct MachineInfo { public ushort Machine, Reserved; public uint Attributes; }
         [DllImport("kernel32.dll", SetLastError = true)]

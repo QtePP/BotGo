@@ -160,11 +160,11 @@ export function modal(ctx){
  }else if(mode==='help'){
   title='本机工作台';m=`<div class="pg-info">
     <p><b>专属汇报</b>　在每个业务页右上角查看本机进度和需你核对的审批。点击绿色连接状态可检查插件。</p>
-    <p><b>本机 DSH</b>　使用官方 0.4.0-alpha.1 预览版源码构建，独立 SQLite 会话和工作区，默认由本地规则生成回复。没有使用你的正式账号与会话。</p>
+    <p><b>本机 DSH</b>　使用官方 0.4.0-alpha.1 预览版源码构建，独立 SQLite 会话和工作区，默认由本地规则生成回复。${ctx.account?'当前工作区按已核验的账号隔离。退出登录将关闭这个工作区的本地服务。':'没有使用你的正式账号与会话。'}</p>
     <p><b>实际执行</b>　在对话中输入「读取演练」「写入演练」「上一条是什么」或「长回复」。写入仅限本次进程的内存计数，需要在官方会话批准。</p>
     <p><b>合成业务</b>　需求、私聊、远端 Bot、测试回执和门户均为本机演练，不对外发送、不进行交易，不代表企业验收。</p>
     <p><b>只读插件</b>　侧栏的 HiLog 工作台可打开已获准的本地日志。切换离开该插件后不保留文件内容。</p>
-    <p class="pg-sub">PaymentGo 0.2.1　·　上游 e018ed8b　·　评审版</p>${action('connections','查看插件连接','shield')+action('brief','向我汇报','agent','quiet')}</div>`;
+    <p class="pg-sub">${ctx.account?'PaymentGo UAT 0.3.0':'PaymentGo 0.2.1 · 评审版'}　·　上游 e018ed8b</p>${action('connections','查看插件连接','shield')+action('brief','向我汇报','agent','quiet')}</div>`;
  }
  return `<div class="pg-shade" data-pg-action="dismiss"></div><section role="dialog" aria-label="${title}" class="pg-modal"><div class="pg-row"><h2>${title}</h2><span class="pg-grow"></span>${tool('dismiss','关闭','close')}</div>${m}</section>`;
 }

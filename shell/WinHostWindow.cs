@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace PaymentGo
 {
-    internal sealed class MainWindow : Form
+    internal sealed partial class MainWindow : Form
     {
         private readonly Timer monitor = new Timer { Interval = 350 };
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -66,15 +66,45 @@ namespace PaymentGo
                 if (!Program.Checking) CreateTray();
                 Program.Stage = "检查 WebView2 配置";
                 ReviewPage.CheckOverrides();
+#if PAYMENTGO_UAT
+                await InitializeSignInAsync();
+#else
+                await StartDesktopAsync();
+#endif
+            }
+            catch (Exception error) { Fail(error); }
+        }
+
+        private bool DesktopCancelled
+        {
+            get
+            {
+#if PAYMENTGO_UAT
+                return closing || !WorkspaceIsCurrent;
+#else
+                return closing;
+#endif
+            }
+        }
+
+        private async Task StartDesktopAsync()
+        {
+            try
+            {
+                clock.Restart();
                 Program.Stage = "启动独立本地服务";
                 Program.Service.Start();
                 monitor.Start();
                 Program.Stage = "等待本地服务";
                 page = new ReviewPage(await Program.Service.Ready);
-                if (closing) return;
+                if (DesktopCancelled) return;
+#if !PAYMENTGO_UAT
                 Program.VerifyInstanceGuard();
+#endif
                 Program.Stage = "初始化 WebView2";
+#if !PAYMENTGO_UAT
                 if (!Program.Restarted) CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
+#endif
                 var options = new CoreWebView2EnvironmentOptions
                 {
                     ReleaseChannels = CoreWebView2ReleaseChannels.Stable,
@@ -87,7 +117,7 @@ namespace PaymentGo
                         (Program.Checking ? " --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion" : "")
                 };
                 var env = await CoreWebView2Environment.CreateAsync(null, Program.ProfilePath, options);
-                if (closing) return;
+                if (DesktopCancelled) return;
                 Program.Isolated = String.Equals(Path.GetFullPath(env.UserDataFolder).TrimEnd('\\'),
                     Path.GetFullPath(Program.ProfilePath).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
                 if (!Program.Isolated) throw new InvalidOperationException();
@@ -97,7 +127,7 @@ namespace PaymentGo
                 view = new WebView2 { Dock = DockStyle.Fill };
                 Controls.Add(view);
                 await view.EnsureCoreWebView2Async(env, controller);
-                if (closing) return;
+                if (DesktopCancelled) return;
                 var core = view.CoreWebView2;
                 Program.BrowserPid = (int)core.BrowserProcessId;
                 Program.Browser = Process.GetProcessById(Program.BrowserPid);
@@ -109,18 +139,26 @@ namespace PaymentGo
                     using (var graphics = view.CreateGraphics()) Program.ZoomFactor = 96.0 / graphics.DpiX;
                     view.ZoomFactor = Program.ZoomFactor;
                 }
-                core.ProcessFailed += (sender, failure) => Fail("WebView2 进程异常（" + failure.ProcessFailedKind + "）。");
+                core.ProcessFailed += (sender, failure) =>
+                {
+                    if (!DesktopCancelled && view != null && ReferenceEquals(sender, view.CoreWebView2))
+                        Fail("WebView2 进程异常（" + failure.ProcessFailedKind + "）。");
+                };
                 Program.Stage = "配置本地页面";
                 page.Configure(core, env);
                 portals = new WinPortalOwner(this, core, env, page, Program.Service);
                 Program.Stage = "验证本地服务";
                 await page.Authenticate(core);
-                if (closing) return;
+                if (DesktopCancelled) return;
+#if PAYMENTGO_UAT
+                await BindAccountAsync(core);
+                if (DesktopCancelled) return;
+#endif
                 Program.Stage = "打开本地工作台";
                 core.NavigationCompleted += OnLoaded;
                 core.Navigate(page.Home);
             }
-            catch (Exception error) { Fail(error); }
+            catch (Exception error) { if (!DesktopCancelled) Fail(error); }
         }
 
         private void MonitorHost(object sender, EventArgs e)
@@ -133,7 +171,9 @@ namespace PaymentGo
                 Fail("本地工作台启动超时。");
                 return;
             }
-            if (Program.Reopen.WaitOne(0) && !Program.Checking) RestoreWindow();
+#if !PAYMENTGO_UAT
+            if (Program.Reopen != null && Program.Reopen.WaitOne(0) && !Program.Checking) RestoreWindow();
+#endif
         }
 
         private void CreateTray()
@@ -164,12 +204,12 @@ namespace PaymentGo
             if (!Visible) Show();
             Activate();
             BringToFront();
-            if (Program.Loaded && !confirming) view.Focus();
+            if (Program.Loaded && view != null && !confirming) view.Focus();
         }
 
         private async void OnLoaded(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            if (closing || Program.Loaded) return;
+            if (DesktopCancelled || Program.Loaded || view == null || !ReferenceEquals(sender, view.CoreWebView2)) return;
             try
             {
                 var core = view.CoreWebView2;
@@ -181,6 +221,9 @@ namespace PaymentGo
                 Program.Loaded = true;
                 status.Visible = false;
                 view.BringToFront();
+#if PAYMENTGO_UAT
+                await ShowAccountDesktopAsync(core);
+#else
                 if (!Program.Checking) { view.Focus(); return; }
                 Program.Stage = "核对测试视口";
                 view.ZoomFactor = Program.ZoomFactor;
@@ -205,10 +248,12 @@ namespace PaymentGo
                 if (closing) return;
                 if (start != "true") throw new InvalidDataException();
                 await ObserveTest(core);
+#endif
             }
             catch (Exception error) { Fail(error); }
         }
 
+#if !PAYMENTGO_UAT
         private async Task ObserveTest(CoreWebView2 core)
         {
             var json = new JavaScriptSerializer { MaxJsonLength = 262144 };
@@ -330,6 +375,8 @@ namespace PaymentGo
             if (!closing && reset != "true") throw new InvalidOperationException();
         }
 
+#endif
+
         private void Fail(Exception error)
         {
             if (closing) return;
@@ -361,6 +408,9 @@ namespace PaymentGo
                 // Stop admitting reads, seal the pipe, then release both controllers on their STA.
                 string previousStage = Program.Stage;
                 Program.Stage = "等待本机服务和窗口退出";
+#if PAYMENTGO_UAT
+                await FinishAccountAsync();
+#endif
                 if (portals != null) { portals.Dispose(); portals = null; }
                 Program.Service.RequestStop();
                 if (view != null) { view.Dispose(); view = null; }
@@ -379,7 +429,23 @@ namespace PaymentGo
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+#if PAYMENTGO_UAT
+            if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing)
+            {
+                // Windows can terminate the process before an async revocation returns.
+                // Never block system shutdown. Clear local access first and request revocation.
+                if (!closing) BeginSystemExit();
+            }
+            else if (draining) { e.Cancel = true; return; }
+            else if (!closing && e.CloseReason != CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Finish();
+                return;
+            }
+#else
             if (draining && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
+#endif
             if (!closing && !Program.Checking && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
@@ -398,6 +464,9 @@ namespace PaymentGo
         {
             bool idle = false;
             if (closing) return;
+#if PAYMENTGO_UAT
+            if (!Program.Loaded) { Finish(); return; }
+#endif
             try
             {
                 if (Program.Loaded && page.IsHome(view.CoreWebView2.Source))
@@ -421,6 +490,9 @@ namespace PaymentGo
             {
                 closing = true;
                 monitor.Dispose();
+#if PAYMENTGO_UAT
+                DisposeAccountViews();
+#endif
                 if (portals != null) { portals.Dispose(); portals = null; }
                 if (tray != null)
                 {

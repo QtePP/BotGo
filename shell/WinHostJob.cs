@@ -255,6 +255,7 @@ namespace PaymentGo
                 && info.ActiveProcesses == 0;
         }
 
+#if !PAYMENTGO_UAT
         // The only target is this launch's anonymous job. No PID lookup or
         // process-name matching is involved in the recovery exercise.
         internal void InterruptForRecovery()
@@ -266,6 +267,7 @@ namespace PaymentGo
             Interrupted = Forced = true;
         }
 
+#endif
         public void Dispose()
         {
             if (job == IntPtr.Zero) return;

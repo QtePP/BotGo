@@ -15,6 +15,11 @@ internal static class BuildDesktop
         "PaymentGo.cs", "WinHostJob.cs", "WinHostWindow.cs", "WinHostPage.cs", "WinHostPair.cs",
         "WinPortalPane.cs", "WinPortalOwner.cs"
     };
+    // Release inputs are explicit. In particular, never walk a tree of tests or sample providers.
+    private static readonly string[] AccountSources = {
+        "account/DesktopAuth.cs", "account/HttpsDesktopApi.cs", "account/AuthWebView.cs",
+        "account/UatInstance.cs", "account/UatProgram.cs", "account/UatWindow.cs", "account/SignInView.cs"
+    };
     private const string WebViewVersion = "1.0.4402.50";
     private const string WebViewHash = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b";
     private const string CompilerVersion = "4.14.0";
@@ -32,9 +37,10 @@ internal static class BuildDesktop
 
     private static int Main(string[] args)
     {
-        if (args.Length != 5)
+        bool uat = args.Length == 6 && args[5] == "--uat";
+        if (!uat && args.Length != 5)
         {
-            Console.Error.WriteLine("Usage: BuildDesktop.exe <repoRoot> <webview.nupkg> <compiler.nupkg> <arch> <newOutputFolder>");
+            Console.Error.WriteLine("Usage: BuildDesktop.exe <repoRoot> <webview.nupkg> <compiler.nupkg> <arch> <newOutputFolder> [--uat]");
             return 2;
         }
         try
@@ -44,7 +50,7 @@ internal static class BuildDesktop
             string output = LocalPath(args[4]);
             if (Directory.Exists(output) || File.Exists(output))
                 throw new IOException("Output must not exist: " + output);
-            Build(LocalPath(args[0]), LocalPath(args[1]), LocalPath(args[2]), arch, output);
+            Build(LocalPath(args[0]), LocalPath(args[1]), LocalPath(args[2]), arch, output, uat);
             Console.WriteLine("Built PaymentGo ({0}): {1}", arch, output);
             return 0;
         }
@@ -66,7 +72,7 @@ internal static class BuildDesktop
             path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    private static void Build(string root, string webView, string compiler, string arch, string output)
+    private static void Build(string root, string webView, string compiler, string arch, string output, bool uat)
     {
         string shell = Path.Combine(root, "shell");
         var json = new JavaScriptSerializer();
@@ -96,9 +102,13 @@ internal static class BuildDesktop
                 }
 
                 CheckMachine(Path.Combine(stage, "WebView2Loader.dll"), arch);
-                var inputs = new List<string>(Sources) {
-                    "PaymentGo.manifest", "PaymentGo.ico", "PaymentGo.Test.js"
+                var code = new List<string>(Sources);
+                if (uat) code.AddRange(AccountSources);
+                var inputs = new List<string>(code) {
+                    uat ? "account/PaymentGo.UAT.manifest" : "PaymentGo.manifest", "PaymentGo.ico"
                 };
+                if (!uat) inputs.Add("PaymentGo.Test.js");
+                else Directory.CreateDirectory(Path.Combine(stage, "account"));
                 foreach (string name in inputs)
                 {
                     string source = Path.Combine(shell, name);
@@ -109,12 +119,12 @@ internal static class BuildDesktop
                         input.CopyTo(copy);
                     }
                 }
-                string testScriptHash = FileHash(Path.Combine(stage, "PaymentGo.Test.js"));
+                string testScriptHash = uat ? null : FileHash(Path.Combine(stage, "PaymentGo.Test.js"));
                 var inputsByName = new SortedDictionary<string, string>(StringComparer.Ordinal);
                 foreach (string name in inputs) inputsByName["shell/" + name] = FileHash(Path.Combine(stage, name));
                 inputsByName["scripts/BuildDesktop.cs"] = FileHash(Path.Combine(root, "scripts", "BuildDesktop.cs"));
                 string csc = Path.Combine(tools, "csc.exe");
-                Compile(csc, stage, arch);
+                Compile(csc, stage, arch, code, uat);
                 CheckMachine(Path.Combine(stage, "PaymentGo.exe"), arch);
                 foreach (string name in inputs) File.Delete(Path.Combine(stage, name));
 
@@ -126,7 +136,18 @@ internal static class BuildDesktop
                     compilerPackageSha256 = CompilerHash, webView2SdkVersion = WebViewVersion,
                     webView2PackageSha256 = WebViewHash, signed = false
                 };
-                File.WriteAllText(Path.Combine(stage, "metadata.json"), json.Serialize(metadata) + "\n", Utf8);
+                string serialized = json.Serialize(metadata);
+                if (uat)
+                {
+                    Directory.Delete(Path.Combine(stage, "account"), false);
+                    var fields = json.Deserialize<Dictionary<string, object>>(serialized);
+                    fields.Remove("testScriptSha256");
+                    fields["version"] = "0.3.0";
+                    fields["flavor"] = "account-uat";
+                    fields["entryPoint"] = "PaymentGo.Program";
+                    serialized = json.Serialize(fields);
+                }
+                File.WriteAllText(Path.Combine(stage, "metadata.json"), serialized + "\n", Utf8);
                 WriteChecksums(stage);
                 // A competing build cannot replace or merge with an existing destination.
                 Directory.Move(stage, output);
@@ -173,15 +194,16 @@ internal static class BuildDesktop
         using (var output = NewFile(Path.Combine(directory, Path.GetFileName(name)))) input.CopyTo(output);
     }
 
-    private static void Compile(string csc, string stage, string arch)
+    private static void Compile(string csc, string stage, string arch, List<string> code, bool uat)
     {
         // All input names are fixed. No shell, response file, or shared compiler.
         string options = "/nologo /noconfig /langversion:7.3 /codepage:65001 /target:winexe /platform:" + arch +
-            " /deterministic+ /optimize+ /win32manifest:PaymentGo.manifest /win32icon:PaymentGo.ico" +
-            " /resource:PaymentGo.Test.js,PaymentGo.Test.js /out:PaymentGo.exe" +
+            " /deterministic+ /optimize+ /win32icon:PaymentGo.ico /out:PaymentGo.exe" +
+            (uat ? " /define:PAYMENTGO_UAT /main:PaymentGo.Program /win32manifest:account/PaymentGo.UAT.manifest" :
+                " /win32manifest:PaymentGo.manifest /resource:PaymentGo.Test.js,PaymentGo.Test.js") +
             " /reference:System.dll,System.Core.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Net.Http.dll" +
             " /reference:Microsoft.Web.WebView2.Core.dll /reference:Microsoft.Web.WebView2.WinForms.dll " +
-            String.Join(" ", Sources);
+            String.Join(" ", code);
         var start = new ProcessStartInfo(csc, options) { UseShellExecute = false, WorkingDirectory = stage };
         using (var process = Process.Start(start))
         {

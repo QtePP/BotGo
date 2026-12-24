@@ -1,0 +1,28 @@
+.pg-scope .pg-account-gate{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;padding:22px;overflow:auto;text-align:center}
+.pg-account-gate svg,.pg-account-dialog [role=status]{color:var(--teal)}
+.pg-top:has(.pg-account-button){height:auto;min-height:54px;row-gap:4px;flex-wrap:wrap;padding-block:6px}
+.pg-account-tools{display:flex;align-items:center;gap:inherit;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
+.pg-scope .pg-top .pg-account-button{padding:0 8px;min-width:0;min-height:30px;background:var(--soft);border-color:transparent;color:var(--teal)}
+.pg-scope .pg-account-button:has([data-pg-account-warning]){background:var(--warnbg);color:var(--amber)}
+.pg-account-button bdi{min-width:0;max-width:clamp(4em,12cqi,12em);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pg-scope .pg-account-dialog{margin:auto;padding:0;max-height:calc(100dvh - 32px);width:min(372px,100vw - 32px);border-radius:14px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit;box-shadow:0 12px 48px #0002;overflow:auto}
+.pg-account-dialog::backdrop{background:#0b1d3559}
+.pg-account-dialog section{padding:20px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.pg-account-dialog h2{font-weight:500;font-size:18px;line-height:1.4}
+.pg-account-dialog dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0;align-items:baseline}
+.pg-account-dialog dt,.pg-account-dialog p{font-size:13px}
+.pg-account-dialog dt{color:var(--sub)}
+.pg-account-dialog dd{overflow-wrap:anywhere;margin:0}
+.pg-account-dialog [role=status].pg-account-warning{color:var(--amber)}
+.pg-account-dialog .pg-row:last-child{justify-content:flex-end}
+.pg-scope .pg-account-dialog .pg-account-confirm{color:var(--paper);background:var(--red);border-color:var(--red)}
+@container pg (max-width:775px){
+ .pg-account-tools .pg-connect span{display:none}
+}
+@container pg (max-width:645px){
+ .pg-top:has(.pg-account-button){min-height:46px}
+}
+@container pg (max-width:560px){
+ .pg-top:has(.pg-account-button) .pg-slash,.pg-top:has(.pg-account-button) .pg-slash+span{display:none}
+ .pg-account-tools{gap:4px}
+}

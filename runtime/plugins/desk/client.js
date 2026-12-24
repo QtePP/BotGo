@@ -507,14 +507,14 @@
   };
   function apiFixture(view) {
     const { api, item: item2, sample: sample2 } = view;
-    const identity = { tcId: "SIM-TC-" + item2.id, number: "API-" + item2.id };
+    const identity2 = { tcId: "SIM-TC-" + item2.id, number: "API-" + item2.id };
     const step = (aw_instance, property, value2) => ({
       aw_instance,
       check_point_list: [{ property, comparison: "eq", value: value2 }]
     });
     const [name, field, value, next, key2, count2] = sample2.api;
-    const target = { ...identity, steps: [step(name, field, value), step(next, key2, count2)] };
-    const push = { ...identity };
+    const target = { ...identity2, steps: [step(name, field, value), step(next, key2, count2)] };
+    const push = { ...identity2 };
     const read = structuredClone(target);
     const run = { ...structuredClone(target), result: 0, failureCause: "", logs: ["SIM · 步骤 1", "SIM · 步骤 2"] };
     const task = { taskId: "SIM-RUN-" + item2.id, caseResults: [run] };
@@ -605,23 +605,23 @@
     const { esc: esc2 } = view;
     const { target, push, read, task } = fixture;
     const actual = task?.caseResults?.[0];
-    const identity = (row) => row ? esc2(row.tcId || "缺 tcId") + " / " + esc2(row.number || "缺 number") : "未取得";
+    const identity2 = (row) => row ? esc2(row.tcId || "缺 tcId") + " / " + esc2(row.number || "缺 number") : "未取得";
     const steps = (row) => row?.steps.map((step) => `
     <div class="wsp-step">${esc2(step.aw_instance)}${step.check_point_list.map((check) => `<code>${esc2(check.property)} ${esc2(check.comparison)} ${esc2(JSON.stringify(check.value))}</code>`).join("")}</div>`).join("") || "—";
-    const fields5 = [
-      ["推送 tcId / number", identity(push)],
+    const fields6 = [
+      ["推送 tcId / number", identity2(push)],
       ["taskId", esc2(task?.taskId ?? "未取得")],
       ["caseResults[0].result", esc2(JSON.stringify(actual?.result) ?? "未取得")],
       ["failureCause", esc2(JSON.stringify(actual?.failureCause) ?? "未取得")],
       ["logs", esc2(actual?.logs?.join(" · ") || "未取得")]
     ];
     return disclosure(view, "receipt", "对照目标与回执", "合成证据", `
-    <dl class="wsp-receipts">${fields5.map(([key2, value]) => `<dt>${key2}</dt><dd>${value}</dd>`).join("")}</dl>
+    <dl class="wsp-receipts">${fields6.map(([key2, value]) => `<dt>${key2}</dt><dd>${value}</dd>`).join("")}</dl>
     <p>逐步核对 <code>aw_instance</code>，再核对 <code>check_point_list</code> 中的 <code>property</code>、<code>comparison</code>、<code>value</code>。</p>
     <table class="wsp-table wsp-comparison" aria-label="目标、回读和实跑内容">
       <thead><tr><th>阶段</th><th>tcId / number　·　步骤与断言</th></tr></thead>
       <tbody>${[["目标", target], ["回读", read], ["实跑", actual]].map(([label, row]) => `<tr ${row && (!sameIdentity(target, row) || !sameSteps(target, row)) ? "data-wsp-mismatch" : ""}>
-          <td>${label}</td><td><code>${identity(row)}</code>${steps(row)}</td></tr>`).join("")}</tbody>
+          <td>${label}</td><td><code>${identity2(row)}</code>${steps(row)}</td></tr>`).join("")}</tbody>
     </table>`, "data-wsp-receipt");
   }
   function cloud(view) {
@@ -1563,7 +1563,7 @@
   var purpose = { discover: ["产品 · 澄清与原型", "对照页面状态和需求口径，先稳定本版交互。"], design: ["SE · 测试方案", "拆分验收口径、风险、端云变更与测试范围。"], build: ["开发 · 端云联调", "分开跟踪端侧与云侧，合并后再核对运行版本。"], verify: ["测试 · 证据复核", "分别核对预期序列与实际回执，缺少证据时不签收。"], release: ["交付 · 版本回看", "复核归档结果、例外与可复用的检查步骤。"] };
   function surface(r, state) {
     const weight = r.stage === "verify" ? ["tool", "hero", "criteria", "team"] : ["hero", "tool", "criteria", "team"];
-    const reasons = recommend(r.title + " " + r.summary, state);
+    const reasons2 = recommend(r.title + " " + r.summary, state);
     return {
       surfaceId: "pg-" + r.id + "-overview",
       version: 1,
@@ -1578,7 +1578,7 @@
         signal: r.next,
         stories: r.stories?.length ?? 0,
         session: r.sessionId || null,
-        case: reasons[0]?.id || null
+        case: reasons2[0]?.id || null
       },
       components: { hero: { kind: "Summary" }, tool: { kind: "StageTool", title: purpose[r.stage]?.[0] || "交付物", description: purpose[r.stage]?.[1] || "" }, criteria: { kind: "Acceptance" }, team: { kind: "Activities" } }
     };
@@ -1662,11 +1662,11 @@
       title = "本机工作台";
       m = `<div class="pg-info">
     <p><b>专属汇报</b>　在每个业务页右上角查看本机进度和需你核对的审批。点击绿色连接状态可检查插件。</p>
-    <p><b>本机 DSH</b>　使用官方 0.4.0-alpha.1 预览版源码构建，独立 SQLite 会话和工作区，默认由本地规则生成回复。没有使用你的正式账号与会话。</p>
+    <p><b>本机 DSH</b>　使用官方 0.4.0-alpha.1 预览版源码构建，独立 SQLite 会话和工作区，默认由本地规则生成回复。${ctx.account ? "当前工作区按已核验的账号隔离。退出登录将关闭这个工作区的本地服务。" : "没有使用你的正式账号与会话。"}</p>
     <p><b>实际执行</b>　在对话中输入「读取演练」「写入演练」「上一条是什么」或「长回复」。写入仅限本次进程的内存计数，需要在官方会话批准。</p>
     <p><b>合成业务</b>　需求、私聊、远端 Bot、测试回执和门户均为本机演练，不对外发送、不进行交易，不代表企业验收。</p>
     <p><b>只读插件</b>　侧栏的 HiLog 工作台可打开已获准的本地日志。切换离开该插件后不保留文件内容。</p>
-    <p class="pg-sub">PaymentGo 0.2.1　·　上游 e018ed8b　·　评审版</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
+    <p class="pg-sub">${ctx.account ? "PaymentGo UAT 0.3.0" : "PaymentGo 0.2.1 · 评审版"}　·　上游 e018ed8b</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
     }
     return `<div class="pg-shade" data-pg-action="dismiss"></div><section role="dialog" aria-label="${title}" class="pg-modal"><div class="pg-row"><h2>${title}</h2><span class="pg-grow"></span>${tool("dismiss", "关闭", "close")}</div>${m}</section>`;
   }
@@ -2308,7 +2308,7 @@
   </section>`;
   }
   function roster(view) {
-    const { state, item: item2, icon: icon2, esc: esc2, aliases, local: local2, team } = view;
+    const { state, item: item2, icon: icon2, esc: esc2, aliases, local, team } = view;
     const card2 = assignments(state, item2).at(-1);
     return `<section class="pg-card team-roster">
     <div class="team-line">
@@ -2316,10 +2316,10 @@
         ${state.items.map((entry2) => `<option value="${esc2(entry2.id)}" ${entry2.id === item2.id ? "selected" : ""}>${esc2(entry2.id + " · " + entry2.title)}</option>`).join("")}
       </select>
       <form class="team-lookup" data-team-lookup>
-        <input class="pg-input" data-team-query value="${esc2(local2.query)}" aria-label="按 PG、AR 或 SR 编号定位" placeholder="PG / AR / SR 编号" autocomplete="off" maxlength="100">
+        <input class="pg-input" data-team-query value="${esc2(local.query)}" aria-label="按 PG、AR 或 SR 编号定位" placeholder="PG / AR / SR 编号" autocomplete="off" maxlength="100">
         <button type="submit" class="pg-btn" aria-label="定位需求">${icon2("search", 15)}定位</button>
       </form>
-      <button class="pg-btn" type="button" data-team-action="edit" aria-expanded="${!!local2.edit}">${icon2("settings", 15)}成员与别名</button>
+      <button class="pg-btn" type="button" data-team-action="edit" aria-expanded="${!!local.edit}">${icon2("settings", 15)}成员与别名</button>
     </div>
     <div class="team-meta">
       <button type="button" data-team-action="issue">${icon2("file", 14)} ${esc2(item2.version)} 需求详情</button>
@@ -2333,7 +2333,7 @@
   </section>`;
   }
   function graph(view) {
-    const { plan, local: local2, team, selected, aliases, item: item2, esc: esc2, icon: icon2, focus } = view;
+    const { plan, local, team, selected, aliases, item: item2, esc: esc2, icon: icon2, focus } = view;
     const serial = team.mode === "serial";
     const node = (row) => `<button type="button" class="team-node" data-team-action="focus" data-team-key="${row.key}"
     data-team-status="${row.status}" aria-pressed="${row === focus}">
@@ -2341,7 +2341,7 @@
     <b>${row.title}</b><span class="team-person">${icon2("user", 13)}${esc2(row.member || "未指定")}</span>
   </button>`;
     const groups = serial ? plan.map((row) => [row]) : [[plan[0]], [plan[1]], [plan[2], plan[3]], [plan[4]]];
-    const prompt = draftFor(item2, aliases, selected, local2.criteria);
+    const prompt = draftFor(item2, aliases, selected, local.criteria);
     return `<section class="pg-card team-flow">
     <header class="pg-row pg-wrap">
       <h3>${icon2("branch", 17)}本机小队</h3>
@@ -2360,16 +2360,16 @@
       ${plan.map((row) => `<label class="pg-check" title="${row.available ? row.title : "请先绑定成员并补齐前置证据"}">
         <input type="checkbox" data-team-pick="${row.key}" ${selected.includes(row) ? "checked" : ""} ${row.available ? "" : "disabled"}>${row.role}
       </label>`).join("")}
-      <label class="pg-check"><input type="checkbox" data-team-criteria ${local2.criteria ? "checked" : ""}>附验收口径</label>
+      <label class="pg-check"><input type="checkbox" data-team-criteria ${local.criteria ? "checked" : ""}>附验收口径</label>
       <span class="pg-grow"></span>
-      <button type="button" class="pg-btn primary" data-team-action="draft" ${selected.length && !local2.edit ? "" : "disabled"}>
+      <button type="button" class="pg-btn primary" data-team-action="draft" ${selected.length && !local.edit ? "" : "disabled"}>
         ${icon2("chat", 15)}打开待审草稿${selected.length ? " (" + selected.length + ")" : ""}
       </button>
     </div>
     <div class="team-disclosure">${selected.length ? `<details><summary>核对草稿</summary><pre>${esc2(prompt)}</pre></details>` : ""}
       <span>本地演练，仅拟稿，不调用模型或通知成员。</span>
     </div>
-    ${local2.replace ? `<div class="team-warning" role="alert">SuperAgent 已有未发送的草稿。
+    ${local.replace ? `<div class="team-warning" role="alert">SuperAgent 已有未发送的草稿。
       <button type="button" class="pg-btn" data-team-action="keep">保留原稿</button>
       <button type="button" class="pg-btn" data-team-action="replace">替换原稿</button>
     </div>` : ""}
@@ -2380,8 +2380,8 @@
     return Number.isFinite(date.getTime()) ? date.toLocaleString("zh-CN", { hour12: false }) : "";
   }
   function evidence2(view) {
-    const { focus, local: local2, esc: esc2, icon: icon2, plan, sessions } = view;
-    const form = local2.notes?.[focus.key] || {};
+    const { focus, local, esc: esc2, icon: icon2, plan, sessions } = view;
+    const form = local.notes?.[focus.key] || {};
     const blocked = focus.waiting.length ? "请先补齐" + focus.waiting.map((prev) => prev.role).join("、") + "证据。" : "请先到「成员与别名」绑定此角色。";
     const linked = sessions.filter((row) => row.session);
     return `<section class="team-evidence">
@@ -2402,8 +2402,8 @@
           <option value="">不附会话</option>${linked.map((row) => `<option value="${esc2(row.sid)}" ${row.sid === form.sid ? "selected" : ""}>${esc2(row.label)}</option>`).join("")}
         </select>` : ""}
         <span class="pg-grow"></span>
-        <button type="button" class="pg-btn" data-team-action="block" ${local2.edit ? "disabled" : ""}>记录阻塞</button>
-        <button type="button" class="pg-btn" data-team-action="record" ${local2.edit ? "disabled" : ""}>手工补证</button>
+        <button type="button" class="pg-btn" data-team-action="block" ${local.edit ? "disabled" : ""}>记录阻塞</button>
+        <button type="button" class="pg-btn" data-team-action="record" ${local.edit ? "disabled" : ""}>手工补证</button>
       </div>` : `<p class="team-warn">${esc2(blocked)}</p>`}
     <p class="team-sub">手工记录仅用于推进分工。验收结果仍需人工核对。</p>
     ${focus.history.length ? `<div class="team-history">${[...focus.history].reverse().map((entry2, i) => `<details ${i === 0 ? "open" : ""}>
@@ -2446,16 +2446,16 @@
     if (!item2) return null;
     ui.id = item2.id;
     const map = ui.groups ??= {};
-    const local2 = map[item2.id] ??= {};
+    const local = map[item2.id] ??= {};
     const aliases = indexOf(state, item2);
     const plan = teamPlan(state, item2);
     const team = info2(state, item2);
     const live = ctx.live();
     const sessions = linkedSessions(state, item2, live);
     const ready2 = plan.filter((row) => row.available && row.status !== "recorded");
-    const focus = plan.find((row) => row.key === local2.focus) || ready2[0] || plan.at(-1);
-    const selected = local2.picks ? plan.filter((row) => row.available && local2.picks.includes(row.key)) : ready2;
-    return { state, ui, item: item2, local: local2, team, aliases, plan, live, sessions, focus, selected, esc: esc2, icon: icon2 };
+    const focus = plan.find((row) => row.key === local.focus) || ready2[0] || plan.at(-1);
+    const selected = local.picks ? plan.filter((row) => row.available && local.picks.includes(row.key)) : ready2;
+    return { state, ui, item: item2, local, team, aliases, plan, live, sessions, focus, selected, esc: esc2, icon: icon2 };
   }
   function freshEditor({ plan, aliases }) {
     return {
@@ -2466,9 +2466,9 @@
     };
   }
   function record(view, ctx, blocked, save) {
-    const { focus, item: item2, local: local2, team, state } = view;
-    const note = local2.notes?.[focus.key];
-    if (!focus.available || local2.edit) return;
+    const { focus, item: item2, local, team, state } = view;
+    const note = local.notes?.[focus.key];
+    if (!focus.available || local.edit) return;
     if (!clean(note?.text)) return ctx.toast("请先填写证据或阻塞说明");
     if (note.stamp !== focus.stamp) return ctx.toast("分工已有变化，请核对后编辑这条说明再补证");
     if (note.sid && !linkedSessions(state, item2, ctx.live()).some((row) => row.session && row.sid === note.sid)) {
@@ -2488,9 +2488,9 @@
       at: Date.now(),
       requires: focus.before.map((previous) => previous.last.number)
     };
-    delete local2.notes[focus.key];
-    delete local2.picks;
-    local2.focus = focus.key;
+    delete local.notes[focus.key];
+    delete local.picks;
+    local.focus = focus.key;
     save({ records: [...records2, entry2] });
   }
   function renderTeam(host, ctx) {
@@ -2499,14 +2499,14 @@
       host.innerHTML = '<div class="pg-card pg-empty">暂无可编队的需求。</div>';
       return;
     }
-    const { state, item: item2, ui, aliases, focus, plan, local: local2, selected, team, esc: esc2 } = view;
+    const { state, item: item2, ui, aliases, focus, plan, local, selected, team, esc: esc2 } = view;
     host.innerHTML = `<div class="team-root" data-team-for="${esc2(item2.id)}">
     ${roster(view)}
     ${graph(view)}
     <div class="pg-card team-bottom">${evidence2(view)}${feedback(view)}</div>
   </div>`;
     function render() {
-      delete local2.replace;
+      delete local.replace;
       ctx.render();
     }
     function save(change2) {
@@ -2521,60 +2521,60 @@
       render();
     }
     function note() {
-      const notes = local2.notes ??= {};
+      const notes = local.notes ??= {};
       return notes[focus.key] ??= {};
     }
     function bind() {
-      const edit = local2.edit;
+      const edit = local.edit;
       if (!edit) return;
       const { keys, error } = validateAliases(state, item2, edit.ar, edit.sr);
       edit.error = error || plan.some((row) => !clean(edit.tasks[row.key])) && "请填完整各角色的任务。";
       if (edit.error) return render();
       const members = Object.fromEntries(plan.map((row) => [row.key, person(edit.members[row.key])]));
       const tasks = Object.fromEntries(plan.map((row) => [row.key, clean(edit.tasks[row.key])]));
-      delete local2.edit;
-      delete local2.picks;
+      delete local.edit;
+      delete local.picks;
       save({ members, tasks, aliases: keys });
     }
     function draft(replace) {
-      if (!selected.length || local2.edit) return;
-      const prompt = draftFor(item2, aliases, selected, local2.criteria);
+      if (!selected.length || local.edit) return;
+      const prompt = draftFor(item2, aliases, selected, local.criteria);
       const existing = ctx.ui.agent?.draft;
-      if (clean(existing) && existing !== prompt && (!replace || local2.replace !== existing)) {
-        local2.replace = existing;
+      if (clean(existing) && existing !== prompt && (!replace || local.replace !== existing)) {
+        local.replace = existing;
         return ctx.render();
       }
-      delete local2.replace;
+      delete local.replace;
       return ctx.chat(item2.id, prompt);
     }
     host.onsubmit = (event) => {
       event.preventDefault();
-      const id = resolveTeamAlias(state, local2.query);
+      const id = resolveTeamAlias(state, local.query);
       if (!id) return ctx.toast("编号不存在或不唯一，请核对需求与别名");
-      local2.query = "";
+      local.query = "";
       switchTo(id);
     };
     host.oninput = (event) => {
       const { dataset, value } = event.target;
-      if ("teamQuery" in dataset) local2.query = value;
+      if ("teamQuery" in dataset) local.query = value;
       if ("teamNote" in dataset) Object.assign(note(), { text: value, stamp: focus.stamp });
-      if (dataset.teamIndex && local2.edit) local2.edit[dataset.teamIndex] = value;
-      if (dataset.teamTask && local2.edit) local2.edit.tasks[dataset.teamTask] = value;
+      if (dataset.teamIndex && local.edit) local.edit[dataset.teamIndex] = value;
+      if (dataset.teamTask && local.edit) local.edit.tasks[dataset.teamTask] = value;
     };
     host.onchange = (event) => {
       const { dataset, value, checked } = event.target;
       if ("teamIssue" in dataset) return switchTo(value);
       if ("teamRef" in dataset) note().sid = value;
-      if (dataset.teamMember && local2.edit) local2.edit.members[dataset.teamMember] = value;
+      if (dataset.teamMember && local.edit) local.edit.members[dataset.teamMember] = value;
       if ("teamCriteria" in dataset) {
-        local2.criteria = checked;
+        local.criteria = checked;
         render();
       }
       if (dataset.teamPick) {
         const keys = new Set(selected.map((row) => row.key));
         if (checked) keys.add(dataset.teamPick);
         else keys.delete(dataset.teamPick);
-        local2.picks = [...keys];
+        local.picks = [...keys];
         render();
       }
     };
@@ -2586,19 +2586,19 @@
         case "issue":
           return ctx.issue(item2.id);
         case "focus":
-          local2.focus = key2;
+          local.focus = key2;
           return render();
         case "edit":
-          local2.edit ??= freshEditor(view);
+          local.edit ??= freshEditor(view);
           return render();
         case "cancel":
-          delete local2.edit;
+          delete local.edit;
           return render();
         case "bind":
           return bind();
         case "serial":
         case "parallel":
-          delete local2.picks;
+          delete local.picks;
           return save({ mode: action3 });
         case "draft":
           return draft(false);
@@ -2736,10 +2736,10 @@
   function roster2(ops, selected, ui, ctx) {
     return Object.entries(locations).map(([location, label]) => {
       const bots = ops.bots.filter((bot) => bot.location === location);
-      const local2 = location === "local";
+      const local = location === "local";
       return `<section class="ops-group">
-      <h3>${ctx.icon(local2 ? "monitor" : "server")}${label} <span>${bots.length}</span>
-        ${local2 && ui.offline ? status3("离线", "ops-warn") : status3("在线", "ops-good")}</h3>
+      <h3>${ctx.icon(local ? "monitor" : "server")}${label} <span>${bots.length}</span>
+        ${local && ui.offline ? status3("离线", "ops-warn") : status3("在线", "ops-good")}</h3>
       ${bots.map((bot) => `<button type="button" class="ops-bot" data-ops-bot="${ctx.esc(bot.id)}" aria-pressed="${bot.id === selected.id}">
         <span class="ops-stamp">${ctx.icon("bot", 18)}</span>
         <span class="ops-bot-info"><strong>${ctx.esc(bot.name)}</strong><small>${ctx.esc(bot.trigger)}</small></span>
@@ -3501,7 +3501,7 @@
     card2.status = "accepted";
     card2.seId = se.id;
   }
-  function updateDraft(ctx, view, edits, request) {
+  function updateDraft(ctx, view, edits, request2) {
     const { current, project, ui, draft, copy, revision } = view;
     if (revision !== current || project.draft && !draft) return ctx.toast("请先回到当前草稿");
     const changes = Object.entries(edits).filter(([key2, value]) => value !== copy[key2]);
@@ -3513,7 +3513,7 @@
     const updated = { ...copy, ...edits };
     project.draft = Object.keys(fields2).some((key2) => updated[key2] !== current.copy[key2]) ? updated : null;
     const reply2 = changes.map(([key2, value]) => `${fields2[key2]}已改为「${value}」`).join("，") + "。";
-    project.edits.push({ request, reply: reply2 });
+    project.edits.push({ request: request2, reply: reply2 });
     Object.assign(ui, { prompt: "", error: "", direct: false, downloaded: false, version: project.draft ? "draft" : current.version });
     ctx.save();
     ctx.render();
@@ -3605,10 +3605,10 @@
           return ctx.toast(`${id} 已加入统一看板`);
         }
         case "prompt": {
-          const request = get("prompt");
-          const edit = parseEdit(request, mode);
+          const request2 = get("prompt");
+          const edit = parseEdit(request2, mode);
           if (!edit) return open({ error: "本地演练支持“标题改成…”“推荐语改成…”和“按钮改成…”。也可以直接修改文案。" });
-          return updateDraft(ctx, view, { [edit.key]: edit.value }, request);
+          return updateDraft(ctx, view, { [edit.key]: edit.value }, request2);
         }
         case "copy": {
           const values = Object.fromEntries(["title", "blurb", mode].map((key2) => [key2, get(key2)]));
@@ -4200,17 +4200,17 @@ ${copy.blurb}
         }
         case "confirm": {
           if (!view.confirm) return;
-          const request = view.confirm;
-          if (request.action === "remove") {
-            for (const page of data.tabs.filter((row) => row.portal === request.id)) close(page.id);
-            data.custom = data.custom.filter((row) => row.id !== request.id);
-            data.favorites = data.favorites.filter((key2) => key2 !== request.id);
-            for (const key2 of Object.keys(data.records)) if (key2.startsWith(request.id + "/")) delete data.records[key2];
+          const request2 = view.confirm;
+          if (request2.action === "remove") {
+            for (const page of data.tabs.filter((row) => row.portal === request2.id)) close(page.id);
+            data.custom = data.custom.filter((row) => row.id !== request2.id);
+            data.favorites = data.favorites.filter((key2) => key2 !== request2.id);
+            for (const key2 of Object.keys(data.records)) if (key2.startsWith(request2.id + "/")) delete data.records[key2];
             if (!data.custom.length) {
               for (const page of [...data.tabs, view.empty]) if (page.type === "自定义") page.type = "";
             }
-            for (const pane of Object.values(panels)) if (pane.editor?.id === request.id) pane.editor = null;
-          } else close(request.id);
+            for (const pane of Object.values(panels)) if (pane.editor?.id === request2.id) pane.editor = null;
+          } else close(request2.id);
           view.confirm = null;
           break;
         }
@@ -5090,8 +5090,8 @@ ${copy.blurb}
   function propertyControls(view) {
     const { id, doc, card: card2, historical, esc: esc2, icon: icon2 } = view;
     const template = presetFor(id);
-    const request = editCard(id, card2, template.example);
-    const suggestion = pretty(request) === pretty(card2) ? "配色改成" + (card2.palette === "pine" ? "靛蓝" : "松绿") : template.example;
+    const request2 = editCard(id, card2, template.example);
+    const suggestion = pretty(request2) === pretty(card2) ? "配色改成" + (card2.palette === "pine" ? "靛蓝" : "松绿") : template.example;
     return `<fieldset class="dsn-fields" ${historical ? "disabled" : ""}>
     <div class="dsn-line"><span>布局</span>
       <div class="pg-seg" role="group" aria-label="卡片布局">
@@ -5475,9 +5475,9 @@ ${pretty(view.card)}`);
     const [, kind, , from, to, id] = raw.split(".");
     if (code(kind, from, to, id) !== raw) return { error: "format" };
     const data = state.transfer;
-    const local2 = pairingCode(data);
-    if (from === local2 || from === to) return { error: "self" };
-    if (to !== local2) return { error: "target" };
+    const local = pairingCode(data);
+    if (from === local || from === to) return { error: "self" };
+    if (to !== local) return { error: "target" };
     if (!validTime(id, now)) return { error: "time" };
     if (kind === "H") {
       if (data.accepted?.id === id && data.accepted.from === from) return { error: "duplicate" };
@@ -5570,7 +5570,7 @@ ${pretty(view.card)}`);
       }, failure);
     }
     const data = state.transfer;
-    const local2 = pairingCode(data);
+    const local = pairingCode(data);
     const accepted2 = data.accepted;
     const card2 = localCard(state);
     const live = ctx.live();
@@ -5594,7 +5594,7 @@ ${pretty(view.card)}`);
         <p>只交换首发卡片演练编号，24 小时有效。内容不可信，须本人核对。</p>
       </div>
       <label class="xfer-pair">本机配对码
-        <input class="pg-input" data-xfer="pair" value="${ui.failed ? "" : esc2(local2)}" readonly>
+        <input class="pg-input" data-xfer="pair" value="${ui.failed ? "" : esc2(local)}" readonly>
       </label>
     </div>
     ${ui.error ? `<p class="xfer-error" role="alert">${esc2(errors[ui.error])}</p>` : ""}
@@ -5607,7 +5607,7 @@ ${pretty(view.card)}`);
             placeholder="输入接收方的 13 位配对码" value="${esc2(ui.target || offer?.to || "")}">
         </label>
         <div class="xfer-line">${button3("issue", "生成委托码", !offer)}</div>
-        ${offer && !ui.failed ? validTime(offer.id, Date.now()) ? output("outgoing", "委托码 · 交给 " + esc2(offer.to), code("H", local2, offer.to, offer.id)) : "<p>上一份委托已过期，请重新生成。</p>" : ""}
+        ${offer && !ui.failed ? validTime(offer.id, Date.now()) ? output("outgoing", "委托码 · 交给 " + esc2(offer.to), code("H", local, offer.to, offer.id)) : "<p>上一份委托已过期，请重新生成。</p>" : ""}
         ${lastReceived && !ui.failed ? `<div class="xfer-note" data-xfer="received">
           <strong>已登记合成回执 · ${esc2(lastReceived.to)}</strong>
           <p>对端自报 SE-251 和 4 条 Story 已核对。来源未经验证，未变更需求或审批状态。</p>
@@ -5623,7 +5623,7 @@ ${pretty(view.card)}`);
         <div class="xfer-line">${button3("preview", "预览来码")}</div>
         ${preview2 && !preview2.error ? `<div class="xfer-note" data-xfer-review>
           <strong>${preview2.kind === "H" ? "接收首发卡片样本" : "登记合成回执"} · PG-251</strong>
-          <p>${esc2(preview2.from)} → ${esc2(local2)}</p>
+          <p>${esc2(preview2.from)} → ${esc2(local)}</p>
           <p>${preview2.kind === "H" ? "将在本机把默认样本转入开发，创建委托卡、SE-251 和 4 条 Story。核对时另建接收会话。" : "对端自报已核对样本。确认只登记这份声明，无法证明对端实际执行。"}</p>
           <div class="xfer-line">${button3("accept", "本人确认接收", true)}${button3("cancel", "取消")}</div>
         </div>` : ""}
@@ -5636,7 +5636,7 @@ ${pretty(view.card)}`);
       <p>${evidence3 ? '<strong data-xfer="verified">本机接收会话已记录对应的工具调用和成功返回。</strong>' : "在 SuperAgent 手动发送「核对交接 PG-251」，完成后回到这里检查本机工具记录。"}</p>
       <div class="xfer-line">${button3("verify", "在本机核对", !evidence3)}
         ${button3("receipt", "检查记录并生成回执码", !!evidence3)}</div>
-      ${ready2 && validTime(accepted2.id, Date.now()) ? output("reply", "合成回执码 · 交回 " + esc2(accepted2.from), code("R", local2, accepted2.from, accepted2.id)) : ""}
+      ${ready2 && validTime(accepted2.id, Date.now()) ? output("reply", "合成回执码 · 交回 " + esc2(accepted2.from), code("R", local, accepted2.from, accepted2.id)) : ""}
     </section>` : ""}
     <section class="pg-card xfer-box xfer-history"><h3>${icon2("log")} 本机轨迹</h3>
       ${history3 ? "<ol>" + history3 + "</ol>" : "<p>生成或确认演练码后，此处按时间记录进度。不会自动发送或审批。</p>"}
@@ -5906,16 +5906,19 @@ ${pretty(view.card)}`);
     const n = state.items.length;
     host.innerHTML = `<div class="pg-shell" ${busy ? "inert" : ""}>
   <header class="pg-top"><div class="pg-brand">${icon("brand", 20)}</div><b>PaymentGo</b><span class="pg-slash">/</span><span>${esc(pages[key2])}</span><div class="pg-grow"></div>
+   ${ctx.account ? '<div class="pg-account-tools">' : ""}
    <button class="pg-btn quiet pg-signal" data-pg-action="brief" title="专属汇报">${icon("agent", 15)}<span data-signal>向我汇报</span></button>
    <button type="button" class="pg-connect" data-pg-action="connections" title="查看插件连接" aria-label="查看插件连接"><i></i><span data-pg-live>本机启动中</span></button>
-   <span class="pg-pill pg-env">合成演练</span>${tool("help", "工作台说明", "help")}</header>
+   ${ctx.account ? `<button type="button" class="pg-btn pg-account-button" data-pg-account="details" aria-haspopup="dialog" title="账号详情">${ctx.account.badge()}</button>` : ""}
+   <span class="pg-pill pg-env">合成演练</span>${tool("help", "工作台说明", "help")}${ctx.account ? "</div>" : ""}</header>
   <div class="pg-content pg-surface-${key2}"><div class="pg-inner">
     <div class="pg-heading"><div><h1>${esc(pages[key2])}</h1><p>${esc(subtitle[key2])}</p></div>
     <div class="pg-grow"></div><div class="pg-row pg-wrap">${actions2}</div></div>
     <div class="pg-page"></div>
-    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>DSH 0.4.0-alpha.1</span></div>
+    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>${ctx.account ? "PaymentGo UAT 0.3.0　·　" : ""}DSH 0.4.0-alpha.1</span></div>
   </div></div>
  </div>${ui.issue ? drawer(ctx) : ["brief", "connections"].includes(ui.layer) ? reportDialog(ctx) : modal(ctx)}<div class="pg-toast" data-pg-toast hidden role="status"></div>`;
+    if (ctx.account) host.querySelector('[data-pg-account="details"]').onclick = ctx.account.open;
     const page = host.querySelector(".pg-page");
     const mounts = { overview: board, agent, todos, portals: sections, studio: sections, cases: renderCases, ops: renderOps };
     mounts[key2](page, ctx, key2);
@@ -6107,6 +6110,341 @@ ${pretty(view.card)}`);
       page.querySelector('[data-std="new"]')?.click();
     }
   }
+
+  // ui/account/WindowSession.ts
+  var commands = {
+    read: "paymentgo.auth.read",
+    login: "paymentgo.auth.login",
+    refresh: "paymentgo.auth.refresh",
+    cancel: "paymentgo.auth.cancel",
+    logout: "paymentgo.auth.logout"
+  };
+  var fields5 = ["type", "revision", "phase", "accountId", "displayName", "reason"];
+  var reasons = /* @__PURE__ */ new Set([
+    "start_failed",
+    "login_expired",
+    "login_unconfirmed",
+    "session_expired",
+    "session_revoked",
+    "account_changed",
+    "refresh_unconfirmed",
+    "revoke_unconfirmed"
+  ]);
+  function parseSnapshot(input2) {
+    if (typeof input2 !== "object" || !input2 || Array.isArray(input2)) return null;
+    const proto = Object.getPrototypeOf(input2);
+    if (proto !== null && proto !== Object.prototype) return null;
+    if (Reflect.ownKeys(input2).length !== fields5.length) return null;
+    for (const name of fields5) {
+      const descriptor = Object.getOwnPropertyDescriptor(input2, name);
+      if (!descriptor || !("value" in descriptor)) return null;
+    }
+    const { type, revision, phase, accountId, displayName, reason: code2 } = input2;
+    if (type !== "paymentgo.auth.snapshot" || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || code2 !== null && typeof code2 !== "string") return null;
+    const reason = code2 === null || reasons.has(code2) ? code2 : "unknown";
+    if (phase === "signedIn") {
+      if (typeof accountId !== "string" || !accountId.trim() || accountId.length > 256 || typeof displayName !== "string" || !displayName.trim() || displayName.length > 256) return null;
+      return Object.freeze({ type, revision, phase, accountId, displayName, reason });
+    }
+    if (phase !== "signedOut" && phase !== "waiting" && phase !== "exchanging" && phase !== "failed") return null;
+    if (accountId !== null || displayName !== null) return null;
+    return Object.freeze({ type, revision, phase, accountId, displayName, reason });
+  }
+  var windows = /* @__PURE__ */ new WeakMap();
+  function windowSession(port) {
+    const active = windows.get(port);
+    if (active) return active;
+    let snapshot4 = null;
+    let lastRevision = -1;
+    let pending = null;
+    let waitingForSignOut = false;
+    let disposed = false;
+    let generation = new AbortController();
+    const subscribers = /* @__PURE__ */ new Map();
+    function publish(next) {
+      const previous = generation;
+      generation = new AbortController();
+      snapshot4 = next;
+      previous.abort();
+      for (const notify of [...subscribers.keys()]) {
+        if (subscribers.has(notify)) notify();
+      }
+    }
+    const receive2 = (event) => {
+      if (disposed) return;
+      const next = parseSnapshot(event.data);
+      if (!next || next.revision <= lastRevision) return;
+      lastRevision = next.revision;
+      if (waitingForSignOut && next.phase !== "signedOut") return;
+      waitingForSignOut = false;
+      pending = null;
+      publish(next);
+    };
+    function request2(action3) {
+      if (disposed || pending || waitingForSignOut) return false;
+      if (action3 === "refresh" ? snapshot4?.phase !== "signedIn" : snapshot4?.phase !== "signedOut" && snapshot4?.phase !== "failed") return false;
+      pending = action3;
+      try {
+        port.postMessage(commands[action3]);
+      } catch (error) {
+        pending = null;
+        throw error;
+      }
+      return true;
+    }
+    function end(command) {
+      if (disposed || waitingForSignOut) return false;
+      if (command === commands.cancel) {
+        if (snapshot4?.phase !== "waiting" && snapshot4?.phase !== "exchanging") return false;
+      } else if (snapshot4?.phase !== "signedIn") return false;
+      waitingForSignOut = true;
+      pending = null;
+      try {
+        publish(null);
+      } finally {
+        port.postMessage(command);
+      }
+      return true;
+    }
+    const session = {
+      getSnapshot: () => snapshot4,
+      subscribe(notify) {
+        if (disposed) throw new Error("session_disposed");
+        subscribers.set(notify, (subscribers.get(notify) ?? 0) + 1);
+        let subscribed = true;
+        return () => {
+          if (!subscribed) return;
+          subscribed = false;
+          const remaining = (subscribers.get(notify) ?? 0) - 1;
+          if (remaining > 0) subscribers.set(notify, remaining);
+          else subscribers.delete(notify);
+        };
+      },
+      pending: () => pending,
+      login: () => request2("login"),
+      refresh: () => request2("refresh"),
+      cancel: () => end(commands.cancel),
+      logout: () => end(commands.logout),
+      async run(load, commit, onError) {
+        const current = snapshot4;
+        if (disposed || current?.phase !== "signedIn") return "ignored";
+        const { signal } = generation;
+        const isCurrent = () => !disposed && !signal.aborted && snapshot4 === current;
+        let data;
+        try {
+          data = await load({ accountId: current.accountId, revision: current.revision, signal });
+        } catch (error) {
+          if (!isCurrent()) return "ignored";
+          if (!onError) throw error;
+          onError(error);
+          return "failed";
+        }
+        if (!isCurrent()) return "ignored";
+        commit(data);
+        return "applied";
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        pending = null;
+        windows.delete(port);
+        port.removeEventListener("message", receive2);
+        publish(null);
+        subscribers.clear();
+      }
+    };
+    windows.set(port, session);
+    try {
+      port.addEventListener("message", receive2);
+      port.postMessage(commands.read);
+    } catch (error) {
+      session.dispose();
+      throw error;
+    }
+    return session;
+  }
+
+  // ui/account/desk.mjs
+  var notices2 = {
+    start_failed: "无法打开登录页，请重试",
+    login_expired: "登录已超时，请重新登录",
+    login_unconfirmed: "未能确认身份，请重新登录",
+    session_expired: "登录已过期，请重新登录",
+    session_revoked: "登录已失效，请重新登录",
+    account_changed: "账号已变更，请重新登录",
+    revoke_unconfirmed: "已在本机退出，服务端撤销待确认"
+  };
+  var disconnected = "连接中断，请重新加载窗口核实";
+  function gate(session) {
+    const snapshot4 = session?.getSnapshot();
+    const waiting = snapshot4?.phase === "waiting" || snapshot4?.phase === "exchanging";
+    const pending = session?.pending() === "login";
+    let message = "正在核对会话…";
+    if (!session) message = disconnected;
+    else if (pending) message = "正在启动登录…";
+    else if (waiting) message = snapshot4.phase === "waiting" ? "请在登录页完成验证" : "正在核验登录信息…";
+    else if (snapshot4) message = notices2[snapshot4.reason] || (snapshot4.phase === "failed" ? "登录失败，请重试" : "请登录 PaymentGo");
+    const action3 = waiting ? '<button class="pg-btn" data-pg-account="cancel">取消登录</button>' : snapshot4 && !pending ? '<button class="pg-btn primary" data-pg-account="login">登录</button>' : "";
+    return `<div class="pg-account-gate">${icon("shield", 24)}<p role="status" data-pg-account-status>${message}</p>${action3}</div>`;
+  }
+  function identity(snapshot4) {
+    const warning = snapshot4.reason !== null;
+    return `${icon(warning ? "alert" : "shield", 16)}<bdi data-pg-account-name${warning ? " data-pg-account-warning" : ""}>${esc(snapshot4.displayName)}</bdi>${icon("down", 14)}`;
+  }
+  function drawDetails(dialog, session, confirm) {
+    const snapshot4 = session.getSnapshot();
+    const refreshing = session.pending() === "refresh";
+    const warning = snapshot4.reason !== null;
+    const status5 = refreshing ? "正在核验本人…" : warning ? "本次核验未完成，当前登录仍有效。请稍后重试" : "已核验本人";
+    const actions2 = confirm ? `<button class="pg-btn" data-pg-account="cancel-logout">取消</button>
+       <button class="pg-btn pg-account-confirm" data-pg-account="confirm-logout">确认退出</button>` : `<button class="pg-btn" data-pg-account="logout">退出登录</button>
+       <button class="pg-btn primary" data-pg-account="refresh" ${refreshing ? "disabled" : ""}>${icon("refresh", 15)}核验本人</button>`;
+    dialog.innerHTML = `<section>
+    <div class="pg-row"><h2>${confirm ? "退出当前账号？" : "账号详情"}</h2><span class="pg-grow"></span>
+      <button class="pg-btn quiet pg-ico" data-pg-account="close" aria-label="关闭账号详情" title="关闭">${icon("close")}</button></div>
+    <dl><dt>姓名</dt><dd><bdi>${esc(snapshot4.displayName)}</bdi></dd>
+      <dt>账号</dt><dd class="pg-code"><bdi data-pg-account-id>${esc(snapshot4.accountId)}</bdi></dd></dl>
+    ${confirm ? '<p class="pg-sub">退出后将关闭当前工作台，正在运行的任务可能中断。请先保存更改。</p>' : `<p role="status" tabindex="-1" data-pg-account-status class="${warning ? "pg-account-warning" : ""}">${status5}</p>`}
+    <div class="pg-row pg-wrap">${actions2}</div>
+  </section>`;
+    if (dialog.open) dialog.querySelector(confirm ? '[data-pg-account="cancel-logout"]' : refreshing ? "[data-pg-account-status]" : '[data-pg-account="refresh"]').focus();
+  }
+  function createWindowDesk(win, createDesk) {
+    if (win.__paymentGoAccountRequired !== true) return createDesk();
+    let session, unsubscribe, desk, subject, host, page, detach, dialog, confirming = false;
+    if (win.top === win && win.chrome?.webview) {
+      try {
+        session = windowSession(win.chrome.webview);
+      } catch (error) {
+        session = null;
+      }
+    }
+    function close() {
+      dialog?.close();
+      dialog?.remove();
+      dialog = null;
+      confirming = false;
+    }
+    function clearPage() {
+      close();
+      detach?.();
+      detach = null;
+      if (!host) return;
+      host.onclick = host.onsubmit = null;
+      host.replaceChildren();
+      delete host.dataset.pgApp;
+      delete host.dataset.pgAccountPhase;
+      delete host.dataset.pgAccountRevision;
+    }
+    function disconnect() {
+      unsubscribe?.();
+      unsubscribe = null;
+      session?.dispose();
+      session = null;
+    }
+    function send(command) {
+      try {
+        session[command]();
+      } catch (error) {
+        disconnect();
+      }
+      sync();
+    }
+    function open() {
+      if (!host || dialog || session?.getSnapshot()?.phase !== "signedIn") return;
+      const current = host.ownerDocument.createElement("dialog");
+      dialog = current;
+      current.className = "pg-account-dialog";
+      current.setAttribute("aria-label", "账号详情");
+      current.setAttribute("aria-modal", "true");
+      current.onclose = () => {
+        if (dialog === current) close();
+      };
+      current.onclick = (event) => {
+        if (dialog !== current) return;
+        if (event.target === current) return close();
+        switch (event.target.closest("[data-pg-account]")?.dataset.pgAccount) {
+          case "close":
+            return close();
+          case "refresh":
+            return send("refresh");
+          case "confirm-logout":
+            if (confirming) send("logout");
+            return;
+          case "logout":
+            confirming = true;
+            break;
+          case "cancel-logout":
+            confirming = false;
+            break;
+          default:
+            return;
+        }
+        drawDetails(current, session, confirming);
+      };
+      host.append(current);
+      drawDetails(current, session, false);
+      current.showModal();
+    }
+    function sync() {
+      const next = session?.getSnapshot();
+      const signedIn = next?.phase === "signedIn";
+      if (desk && (!signedIn || subject !== next.accountId)) {
+        clearPage();
+        desk.stop();
+        desk = subject = null;
+      }
+      if (signedIn && !desk) {
+        subject = next.accountId;
+        desk = createDesk({ run: session.run, open, badge: () => identity(session.getSnapshot()) });
+      }
+      if (!host) return;
+      host.dataset.pgAccountPhase = next?.phase ?? (session ? "checking" : "unavailable");
+      if (next) host.dataset.pgAccountRevision = String(next.revision);
+      else delete host.dataset.pgAccountRevision;
+      if (!desk) {
+        host.innerHTML = gate(session);
+        host.onclick = (event) => {
+          const action3 = event.target.closest("[data-pg-account]")?.dataset.pgAccount;
+          if (action3 === "login" || action3 === "cancel") send(action3);
+        };
+        return;
+      }
+      if (!detach) {
+        host.onclick = null;
+        detach = desk.mount(host, page);
+      } else {
+        const badge = host.querySelector('[data-pg-account="details"]');
+        if (badge) badge.innerHTML = identity(next);
+        if (dialog) drawDetails(dialog, session, confirming);
+      }
+    }
+    unsubscribe = session?.subscribe(sync);
+    sync();
+    return {
+      mount(el, key2) {
+        clearPage();
+        host = el;
+        page = key2;
+        sync();
+        return () => {
+          if (host !== el) return;
+          clearPage();
+          host = null;
+        };
+      },
+      stop() {
+        clearPage();
+        host = null;
+        desk?.stop();
+        desk = subject = null;
+        disconnect();
+      }
+    };
+  }
+
+  // ui/account/account.css
+  var account_default = ".pg-scope .pg-account-gate{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;padding:22px;overflow:auto;text-align:center}\n.pg-account-gate svg,.pg-account-dialog [role=status]{color:var(--teal)}\n.pg-top:has(.pg-account-button){height:auto;min-height:54px;row-gap:4px;flex-wrap:wrap;padding-block:6px}\n.pg-account-tools{display:flex;align-items:center;gap:inherit;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}\n.pg-scope .pg-top .pg-account-button{padding:0 8px;min-width:0;min-height:30px;background:var(--soft);border-color:transparent;color:var(--teal)}\n.pg-scope .pg-account-button:has([data-pg-account-warning]){background:var(--warnbg);color:var(--amber)}\n.pg-account-button bdi{min-width:0;max-width:clamp(4em,12cqi,12em);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n.pg-scope .pg-account-dialog{margin:auto;padding:0;max-height:calc(100dvh - 32px);width:min(372px,100vw - 32px);border-radius:14px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit;box-shadow:0 12px 48px #0002;overflow:auto}\n.pg-account-dialog::backdrop{background:#0b1d3559}\n.pg-account-dialog section{padding:20px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}\n.pg-account-dialog h2{font-weight:500;font-size:18px;line-height:1.4}\n.pg-account-dialog dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0;align-items:baseline}\n.pg-account-dialog dt,.pg-account-dialog p{font-size:13px}\n.pg-account-dialog dt{color:var(--sub)}\n.pg-account-dialog dd{overflow-wrap:anywhere;margin:0}\n.pg-account-dialog [role=status].pg-account-warning{color:var(--amber)}\n.pg-account-dialog .pg-row:last-child{justify-content:flex-end}\n.pg-scope .pg-account-dialog .pg-account-confirm{color:var(--paper);background:var(--red);border-color:var(--red)}\n@container pg (max-width:775px){\n .pg-account-tools .pg-connect span{display:none}\n}\n@container pg (max-width:645px){\n .pg-top:has(.pg-account-button){min-height:46px}\n}\n@container pg (max-width:560px){\n .pg-top:has(.pg-account-button) .pg-slash,.pg-top:has(.pg-account-button) .pg-slash+span{display:none}\n .pg-account-tools{gap:4px}\n}\n";
 
   // ui/base.css
   var base_default = `/* PaymentGo surfaces are mounted only in their registered global panel. */
@@ -6389,7 +6727,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       else pending.get(data.id)?.(data);
     };
     port?.addEventListener("message", receive2);
-    function request(action3, fields5 = {}) {
+    function request2(action3, fields6 = {}) {
       const id = random();
       return new Promise((resolve) => {
         const finish = (data) => {
@@ -6402,22 +6740,22 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         if (!port || stopped || pending.size >= 32) return fail();
         pending.set(id, finish);
         try {
-          port.postMessage({ ...fields5, channel, action: action3, id });
+          port.postMessage({ ...fields6, channel, action: action3, id });
         } catch (error) {
           fail();
         }
       });
     }
-    return { request, stop() {
+    return { request: request2, stop() {
       stopped = true;
       port?.removeEventListener("message", receive2);
       for (const finish of pending.values()) finish({ ok: false, code: "UNAVAILABLE" });
     } };
   }
-  function leasePane(send, identity, observe, error) {
+  function leasePane(send, identity2, observe, error) {
     let retired = false, detach, lease;
-    const release = () => send("release", { ...identity, lease });
-    void send("bind", identity).then((reply2) => {
+    const release = () => send("release", { ...identity2, lease });
+    void send("bind", identity2).then((reply2) => {
       if (!reply2.ok) {
         if (!retired) error(reply2.code);
         return;
@@ -6439,7 +6777,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         if (last === key2) return;
         last = key2;
         busy = true;
-        const r = await send(next ? "layout" : "conceal", { ...identity, lease, ...next });
+        const r = await send(next ? "layout" : "conceal", { ...identity2, lease, ...next });
         busy = false;
         if (retired) return;
         if (!r.ok && r.code !== "BOUNDS") error(r.code);
@@ -6515,7 +6853,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         release?.();
         host.innerHTML = `<div class="pg-empty pg-card"><p>${esc2(labels5[code2] || labels5.UNAVAILABLE)}</p>${button3("list", "刷新列表", "refresh")}</div>`;
       };
-      const identity = (t) => ({ tabId: t.tabId, instanceId: t.instanceId, scope: state.scope });
+      const identity2 = (t) => ({ tabId: t.tabId, instanceId: t.instanceId, scope: state.scope });
       const target = () => state.tabs.find((t) => t.tabId === state.selected);
       function draw() {
         release?.();
@@ -6549,10 +6887,10 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       <div class="np-caption">${icon2("shield", 14)} WebView2 · 本地合成页　${tab ? "离开只隐藏，关闭会清除临时备注。接管或编辑时暂停 Agent 读取。" : "只使用独立临时配置，不连接外部站点。"}</div>`;
         if (tab?.healthy) {
           const area = host.querySelector("[data-native-area]");
-          release = leasePane(client.request, identity(tab), (update2) => watch(area, update2), failed);
+          release = leasePane(client.request, identity2(tab), (update2) => watch(area, update2), failed);
         }
       }
-      async function invoke(action3, fields5 = {}) {
+      async function invoke(action3, fields6 = {}) {
         if (busy || !usable()) return;
         busy = true;
         host.setAttribute("aria-busy", "true");
@@ -6561,7 +6899,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
           b.disabled = true;
           b.textContent = "正在打开…";
         }
-        const info3 = await client.request(action3, fields5);
+        const info3 = await client.request(action3, fields6);
         busy = false;
         if (!usable()) return;
         host.removeAttribute("aria-busy");
@@ -6583,10 +6921,10 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         if (op === "list") return void invoke("list");
         const issueId = host.querySelector("[data-native-issue]").value;
         if (op === "latest") return ctx.chat(issueId, "查询最近流水线 " + issueId);
-        if (op === "read") return ctx.chat(target().issueId, "读取原生门户 " + target().issueId, void 0, identity(target()));
+        if (op === "read") return ctx.chat(target().issueId, "读取原生门户 " + target().issueId, void 0, identity2(target()));
         if (op === "open") return void invoke(op, { scope: state.scope, issueId });
         const tab = el.dataset.tab ? state.tabs.find((t) => t.tabId === el.dataset.tab) : target();
-        if (tab) void invoke(op, identity(tab));
+        if (tab) void invoke(op, identity2(tab));
       };
       onInvalidated = (data) => {
         if (!usable() || state?.scope !== data.scope || target()?.instanceId !== data.invalidated) return;
@@ -6785,9 +7123,11 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
   var transfer_default = ".xfer-root {\n  display: grid;\n  gap: 14px;\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.6;\n  overflow-wrap: anywhere;\n  container-type: inline-size;\n}\n.xfer-root h3, .xfer-root p, .xfer-history ol { margin: 0; }\n.xfer-root h3, .xfer-line, .xfer-intro {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.xfer-root h3 { font-size: 15px; font-weight: 650; }\n.xfer-root h3 svg { color: var(--teal); }\n.xfer-line { flex-wrap: wrap; }\n.xfer-root p, .xfer-history time, .xfer-history code { color: var(--sub); }\n.xfer-intro { justify-content: space-between; gap: 16px; padding: 4px 0; }\n.xfer-intro h3 { margin-bottom: 4px; }\n.xfer-root label { display: grid; gap: 5px; min-width: 0; color: var(--sub); font-size: 12px; }\n.xfer-root .pg-input {\n  width: 100%;\n  min-width: 0;\n  font: 13px/1.55 var(--mono);\n  color: var(--ink);\n  overflow-wrap: anywhere;\n  letter-spacing: .01em;\n}\n.xfer-root textarea.pg-input { height: auto; min-height: 80px; resize: vertical; }\n.xfer-root .pg-input[readonly] { cursor: text; user-select: text; background: var(--canvas); }\n.xfer-root .xfer-pair { flex: 0 0 190px; }\n.xfer-pair .pg-input[readonly] { background: var(--soft); color: var(--teal); font-weight: 600; font-size: 16px; }\n.xfer-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  align-items: start;\n  gap: 14px;\n}\n.xfer-box { display: grid; min-width: 0; gap: 12px; padding: 18px; }\n.xfer-note {\n  display: grid;\n  gap: 8px;\n  padding: 14px;\n  border-radius: 8px;\n  background: var(--soft);\n}\n.xfer-note strong, .xfer-verify strong { color: var(--teal); }\n.xfer-verify .xfer-code { max-width: 800px; }\n.xfer-root .xfer-error {\n  padding: 10px 14px;\n  border-left: 3px solid var(--amber);\n  color: var(--red);\n  background: var(--paper);\n}\n.xfer-history ol { list-style: none; padding: 0; }\n.xfer-history li { display: grid; grid-template-columns: 160px 1fr auto; gap: 12px; padding: 9px 0; }\n.xfer-history li + li { border-top: 1px solid var(--line); }\n.xfer-history li:last-child { padding-bottom: 0; }\n.xfer-history time, .xfer-history code { font-size: 12px; font-variant-numeric: tabular-nums; }\n.xfer-history code { font-family: var(--mono); }\n.xfer-root :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }\n@container (max-width: 690px) {\n  .xfer-grid { grid-template-columns: minmax(0, 1fr); }\n  .xfer-intro { flex-wrap: wrap; }\n  .xfer-history li { display: flex; flex-wrap: wrap; gap: 8px; }\n}\n";
 
   // ui/client.mjs
-  var css = base_default + "\n" + [portals_default, native_portal_default, cases_default, ops_default, studio_default, relay_default, workspace_default, monitor_default, devices_default, team_default, designer_default, transfer_default].join("\n");
-  var local = async (path, body) => {
+  var css = base_default + "\n" + [portals_default, native_portal_default, cases_default, ops_default, studio_default, relay_default, workspace_default, monitor_default, devices_default, team_default, designer_default, transfer_default, account_default].join("\n");
+  var request = async (path, body, signal) => {
+    signal.throwIfAborted();
     const response = await fetch("/api/paymentgo/" + path, {
+      signal,
       credentials: "same-origin",
       cache: "no-store",
       method: body ? "POST" : "GET",
@@ -6796,9 +7136,17 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     });
     if (!response.ok && path === "reserve-reply") throw Error("回复已提交、绑定已变更或状态未知，请核对原会话，不要重发");
     if (!response.ok) throw Error(response.status === 409 ? "另一个窗口已更新数据，请刷新后重试" : "本机服务暂不可用，请保留当前窗口");
-    return response.json();
+    const result = await response.json();
+    signal.throwIfAborted();
+    return result;
   };
-  function makeDesk(ctx) {
+  function makeDesk(ctx, account) {
+    const lifetime = new AbortController();
+    const local = (path, body, signal = lifetime.signal) => request(path, body, signal);
+    const run = account?.run ?? (async (load2, commit) => {
+      const data = await load2({ signal: lifetime.signal });
+      if (!disposed) commit(data);
+    });
     let mounted = null, panelVersion = 0, active = "", ready2 = false, loadErr = "", rev = 0, saveError = "", queue = Promise.resolve(true), liveOk = false;
     let trace = [], replyRuns = [], overview = null, approvals = [], updatedAt = 0, lastHit = 0, toastTimer, disposed = false, pending = 0, opening = false, inFlight = false;
     const nativePortals = createNativePortals(window.chrome?.webview);
@@ -6833,10 +7181,12 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       const write = async () => {
         try {
           const patch = await local("save", { value, rev });
+          if (disposed) return false;
           rev = patch.rev;
           saveError = "";
           return true;
         } catch (e) {
+          if (disposed) return false;
           saveError = "未保存 · " + e.message;
           toast(saveError);
           return false;
@@ -6865,22 +7215,22 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       if (disposed || inFlight) return;
       inFlight = true;
       try {
-        const data = await local("trace");
-        if (disposed) return;
-        liveOk = true;
-        trace = data.trace;
-        overview = data.overview;
-        approvals = data.pending || [];
-        updatedAt = Date.now();
-        if (data.diagnostic) toast(data.diagnostic);
-        const nextRuns = data.replyRuns || [];
-        const runsChanged = replyRuns.length !== nextRuns.length || nextRuns.some((r, i) => r.requestId !== replyRuns[i]?.requestId || r.status !== replyRuns[i]?.status);
-        replyRuns = nextRuns;
-        const hit = trace[0]?.id || 0;
-        if (hit !== lastHit || runsChanged || ui.layer === "brief") {
-          lastHit = hit;
-          if (mounted && ready2) renderRefresh(mounted, api);
-        }
+        await run(({ signal }) => local("trace", null, signal), (data) => {
+          liveOk = true;
+          trace = data.trace;
+          overview = data.overview;
+          approvals = data.pending || [];
+          updatedAt = Date.now();
+          if (data.diagnostic) toast(data.diagnostic);
+          const nextRuns = data.replyRuns || [];
+          const runsChanged = replyRuns.length !== nextRuns.length || nextRuns.some((r, i) => r.requestId !== replyRuns[i]?.requestId || r.status !== replyRuns[i]?.status);
+          replyRuns = nextRuns;
+          const hit = trace[0]?.id || 0;
+          if (hit !== lastHit || runsChanged || ui.layer === "brief") {
+            lastHit = hit;
+            if (mounted && ready2) renderRefresh(mounted, api);
+          }
+        });
       } catch {
         liveOk = false;
       } finally {
@@ -6890,6 +7240,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       updateBusy();
     }
     function toast(m) {
+      if (disposed) return;
       clearTimeout(toastTimer);
       const n = query("[data-pg-toast]");
       if (!n) return;
@@ -6925,6 +7276,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       }
     }
     function go(page, params) {
+      if (disposed) return;
       if (!pages[page] && page !== "hilog") return;
       if (page === "hilog" && !ctx.slots.entriesOfSlot("sidebar.panellist").some((s) => s.options.id === "pg-hilog")) return toast("此工作台未装配 HiLog 插件");
       ui.issue = null;
@@ -6938,6 +7290,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       ctx.layout.selectPanel("pg-" + page);
     }
     function issue(id, tab = "summary", mode) {
+      if (disposed) return;
       if (!get(id)) return;
       if (mode && tab === "evidence") {
         const next = ui.workspace ??= {};
@@ -6966,19 +7319,24 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         if (!data.value) await save();
         await refresh();
       } catch (e) {
-        loadErr = e.message;
-        render();
+        if (!disposed) {
+          loadErr = e.message;
+          render();
+        }
       }
     }
-    async function ensure(id, assignment, original) {
+    async function ensure(id, assignment, original, signal) {
+      signal.throwIfAborted();
       const req = id ? get(id) : null;
       if (id && !req) throw Error("找不到目标需求");
       const card2 = assignment ? state.studio?.cards?.find((c) => c.id === assignment && c.issueId === id && c.kind === "delegate" && c.status === "accepted") : null;
       if (assignment && !card2) throw Error("此项委托尚未接收或已失效");
       if (!await queue || saveError) throw Error("本地更改尚未保存，请刷新后核对");
+      signal.throwIfAborted();
       let sid = card2 ? card2.receiverSessionId : req ? req.sessionId : state.personal;
       if (original && sid !== original) throw Error("原会话已变更，本次私聊续接已停止");
-      const scope = await local("scope", { id: id || "personal", assignment });
+      const scope = await local("scope", { id: id || "personal", assignment }, signal);
+      signal.throwIfAborted();
       if (sid) {
         const found = ctx.sessions.list.getSnapshot().byId[sid];
         if (!found) throw Error("当前会话不在目录中，请检查归档状态");
@@ -6986,7 +7344,9 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         return sid;
       }
       const ws = await ctx.workspaces.create({ path: scope.path });
+      signal.throwIfAborted();
       sid = await ctx.uiWorkspace.connectWorkspace(ws.workspaceId);
+      signal.throwIfAborted();
       if (!sid) throw Error("无法创建本次会话");
       if (card2) {
         if (sid === req.sessionId) throw Error("接收方工作区冲突，已停止");
@@ -7008,7 +7368,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       updateBusy();
       const main = query('[data-pg-action="submit"]');
       if (main) main.disabled = true;
-      try {
+      async function submit2({ signal }) {
         const confirmTarget = () => {
           if (!resume) return;
           const draft = replyDraft(state, id);
@@ -7019,14 +7379,13 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         confirmTarget();
         const validPin = async () => !resume && !assignment && text === "读取原生门户 " + id && await nativePortals.matches(pin, id) && pin === ui.agent?.pin && !disposed && id === ui.agent?.id;
         const expired = "原标签已关闭或页面已变更。请取消此草稿，在目标页重新发起核对。";
-        if (pin && !await validPin()) {
-          toast(expired);
-          return;
-        }
-        const sid = await ensure(id, assignment, resume?.sessionId);
+        if (pin && !await validPin()) throw Error(expired);
+        const sid = await ensure(id, assignment, resume?.sessionId, signal);
+        signal.throwIfAborted();
         if (text) {
           const outcome = await ctx.sessions.using(sid, { source: "paymentgo", facets: { conversation: true } }, async (ref2) => {
             const b = await ref2.ready;
+            signal.throwIfAborted();
             let requestId;
             if (pin) {
               if (!await validPin() || get(id)?.sessionId !== sid) return { expired: true };
@@ -7035,17 +7394,20 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
             if (resume) {
               confirmTarget();
               if (sid !== resume.sessionId || ctx.sessions.list.getSnapshot().byId[sid]?.running !== false) throw Error("原会话不空闲，请稍后核对");
-              const reservation = await local("reserve-reply", { ...resume, text });
+              const reservation = await local("reserve-reply", { ...resume, text }, signal);
               requestId = reservation.requestId;
               if (typeof requestId !== "string" || !requestId) throw Error("未确认续接编号，已停止发送");
             }
+            signal.throwIfAborted();
             return await b.session.prompt([{ type: "text", text }], "queue", void 0, requestId);
           });
-          if (outcome?.expired) {
-            toast(expired);
-            return;
-          }
+          if (outcome?.expired) throw Error(expired);
           if (!outcome?.ok || outcome?.value?.accepted !== true) throw Error("发送状态未确认，请到原会话核对，勿重复发送");
+        }
+        return sid;
+      }
+      function opened(sid) {
+        if (text) {
           if (editor3 !== ui.agent || editor3?.id !== submittedChoice || editor3?.draft !== submittedText) return;
           ui.agent = { id: "", draft: "" };
           if (!current() && active === "agent" && !ui.issue && !ui.layer) render();
@@ -7054,7 +7416,12 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         ui.issue = null;
         ui.layer = null;
         ctx.uiWorkspace.openSession(sid);
+      }
+      try {
+        const status5 = await run(submit2, opened);
+        if (status5 === "ignored" && !disposed) toast("账号状态已更新，请先核对原会话，勿重复发送");
       } catch (e) {
+        if (disposed) return;
         toast(/[\u4e00-\u9fff]/.test(e.message) ? e.message : "无法打开工作区，请检查本机 DSH 连接");
         console.warn("PGTEST session open", e.name, String(e.message).slice(0, 105));
       } finally {
@@ -7072,6 +7439,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       return start(id || "", "");
     }
     function openDsh(sid) {
+      if (disposed) return;
       if (sid && ctx.sessions.list.getSnapshot().byId[sid]) {
         ctx.uiWorkspace.openSession(sid);
         return;
@@ -7085,6 +7453,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     const api = {
       state,
       ui,
+      account,
       nativePortals,
       save,
       render,
@@ -7150,6 +7519,8 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     void load();
     return { mount, stop() {
       disposed = true;
+      mounted = null;
+      lifetime.abort();
       nativePortals.stop();
       unsub();
       clearInterval(poll);
@@ -7166,7 +7537,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         const styles = document.createElement("style");
         styles.textContent = css;
         document.head.append(styles);
-        const desk = makeDesk(ctx);
+        const desk = createWindowDesk(window, (account) => makeDesk(ctx, account));
         ctx.effect(() => () => {
           desk.stop();
           styles.remove();

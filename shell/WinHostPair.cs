@@ -1,3 +1,4 @@
+#if !PAYMENTGO_UAT
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -155,3 +156,4 @@ namespace PaymentGo
         private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfoNative info);
     }
 }
+#endif

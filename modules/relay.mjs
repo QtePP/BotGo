@@ -16,7 +16,7 @@ function renderDestination(ctx,id) {
   const {esc,icon}=ctx
   const {draft,run}=historyOf(ctx,id)
   if(!draft)return '<small>发问时没有唯一会话，或关联已失效。结论只保留在本机。</small>'
-  if(!run)return `<button type="button" class="pg-btn primary" data-rly="continue" data-id="${esc(id)}">
+  if(!run)return `<button type="button" class="pg-btn primary" data-rly="continue" data-id="${esc(id)}" data-ref="${esc(draft.resume.questionId)}">
     ${icon('chat',15)}在原会话继续</button>
     <small>只打开已绑定的 DSH 草稿，需本人确认发送。</small>`
   const complete=run.status==='completed'&&run.runReceiptId
@@ -24,7 +24,7 @@ function renderDestination(ctx,id) {
     run.status==='reserved'?'等待 DSH 记录本次输入':'未能核实执行结果'
   return `<div data-rly-run="${esc(run.status)}">
     <b>${esc(status)}</b>
-    <button type="button" class="pg-btn quiet" data-rly="open-run" data-id="${esc(id)}">${icon('chat',15)}查看原会话</button>
+    <button type="button" class="pg-btn quiet" data-rly="open-run" data-id="${esc(id)}" data-ref="${esc(run.questionId)}">${icon('chat',15)}查看原会话</button>
     <small>${complete?'本地回执 '+esc(run.runReceiptId.slice(0,17))+'… · 仅证实该会话回合结束':'请核对原会话，不会再次提交。'}</small>
     <details><summary>消息与回合凭据</summary>
       <small>原问题 ${esc(run.questionId)} · 回复 ${esc(run.messageId)} · ${esc(run.issueId)} ${esc(run.version)}</small>
@@ -61,29 +61,30 @@ export function renderRelay(host, ctx) {
   const sample = makeSample(relay, items, ui.sample)
   const canReplay = relay.backlog.length || relay.events.some(event => event.kind === 'incoming')
 
-  function button(action, label, { id = '', glyph = '', style = '', disabled = false } = {}) {
+  function button(action, label, { id = '', ref = '', glyph = '', style = '', disabled = false } = {}) {
     return `<button type="button" class="pg-btn ${style}" data-rly="${action}" data-id="${esc(id)}"
-      ${disabled ? 'disabled' : ''}>${glyph ? icon(glyph, 15) : ''}${esc(label)}</button>`
+      ${ref ? `data-ref="${esc(ref)}"` : ''} ${disabled ? 'disabled' : ''}>${glyph ? icon(glyph, 15) : ''}${esc(label)}</button>`
   }
 
   function preview(draft) {
     return `<div class="rly-preview" role="group" aria-label="本人预览">
       <strong>我 → 林然（产品）</strong><span>团队普通私聊 · 仅本机演练</span>
+      <small>${esc(draft.issue)} ${esc(draft.version)} · 会话 ${esc(draft.sessionId || '未绑定，仅保留本机结论')}</small>
       ${draft.ref ? `<small>引用林然的回复 ${esc(draft.ref)}</small>` : ''}
       <p>${esc(draft.text)}</p>
       <div class="rly-line rly-end">
-        ${button('cancel', '取消', { id: draft.issue, style: 'quiet' })}
-        ${button('confirm', '本人确认，模拟发送', { id: draft.issue, glyph: 'send', style: 'primary' })}
+        ${button('cancel', '取消', { id: draft.issue, ref: draft.id, style: 'quiet' })}
+        ${button('confirm', '本人确认，模拟发送', { id: draft.issue, ref: draft.id, glyph: 'send', style: 'primary' })}
       </div>
     </div>`
   }
 
   function thread({ id, subject, ask }) {
-    const { item, sent, answer, receipt, read } = threadFor(relay, items, id)
+    const { item, sent, answer, receipt, read, closed, inactive } = threadFor(relay, items, id)
     if (!item) return ''
-    const draft = previewFor(relay, items, id)
-    const showPreview = ui.preview?.issue === id && draft && ui.preview.id === draft.id
-    const badge = answer ? badgeFor(historyOf(ctx,id).run) : sent ? '等林然回复' : '待本人确认'
+    const draft = previewFor(relay, items, id, ui.preview?.issue === id ? ui.preview.wording : undefined)
+    const showPreview = draft && ui.preview && Object.keys(draft).every(key => ui.preview[key] === draft[key])
+    const badge = inactive ? '需求已结束' : closed ? '问题已关闭' : answer ? badgeFor(historyOf(ctx,id).run) : sent ? '等林然回复' : '待本人确认'
     const bound = item.sessionId?.trim()
     const session = bound ? `<code title="${esc(bound)}">${esc(bound)}</code>` : '待绑定'
     return `<article class="rly-thread" data-rly-thread="${esc(id)}">
@@ -92,7 +93,7 @@ export function renderRelay(host, ctx) {
         <strong>${esc(subject)}</strong><span class="rly-muted">${esc(item.version)}</span>
         <span class="rly-status ${answer ? 'rly-received' : ''}">${badge}</span>
       </div>
-      <p>${esc(ask)}</p>
+      <p>${esc(sent?.wording === 'same' ? sent.text : ask)}</p>
       ${sent ? `<div class="rly-ref">${icon('link', 13)} 林然 · 已模拟发问 ${esc(sent.id)}</div>` : ''}
       ${answer ? `<div class="rly-conclusion">
         <div class="rly-line"><strong>林然的结论</strong><small>引用 ${esc(answer.ref)} → ${esc(id)}</small></div>
@@ -104,12 +105,16 @@ export function renderRelay(host, ctx) {
       </div>` : ''}
       <div class="rly-line rly-footer">
         <span class="rly-session">${icon('chat', 14)} 原会话 ${session}</span>
+        ${sent && !inactive ? button(closed ? 'reset' : 'close', closed ? '重置此题' : '关闭问题',
+          { id, ref: sent.id, style: 'quiet' }) : ''}
+        ${draft && !sent && !showPreview ? button('preview-same', '预览同文提问', { id, style: 'quiet' }) : ''}
         ${receipt ? '<small>已模拟回执</small>' :
           answer && relay.manual ? '<small>本人已接管，暂停拟稿</small>' :
           relay.offline && (!sent || answer) ? '<small>离线中，暂停发送</small>' :
           draft && !showPreview ? button('preview', answer ? '预览回执' : '预览私聊',
             { id, glyph: 'send', style: answer ? 'quiet' : '' }) : ''}
       </div>
+      ${closed ? '<small>原引用已停用。迟来的回复只保留在处理记录中。</small>' : ''}
       ${showPreview ? preview(ui.preview) : ''}
     </article>`
   }
@@ -117,8 +122,9 @@ export function renderRelay(host, ctx) {
   function simulation() {
     const options = samples.map(([key, label]) => {
       const disabled = !makeSample(relay, items, key)
+      const closed = questions.some(q => q.id === key) && threadFor(relay, items, key).closed
       return `<option value="${esc(key)}" ${ui.sample === key ? 'selected' : ''} ${disabled ? 'disabled' : ''}>
-        ${esc(label)}${disabled ? '（待发问）' : ''}</option>`
+        ${esc(label)}${disabled ? '（待发问）' : closed ? '（已关闭）' : ''}</option>`
     }).join('')
     const sender = sample?.author === 'automatic' ? '林然的助手' : sample?.name
     return `<section class="pg-card rly-side">
@@ -180,6 +186,7 @@ export function renderRelay(host, ctx) {
     <div class="rly-grid">
       <section class="pg-card rly-threads">
         <div class="rly-line rly-heading"><h3>我与林然的私聊</h3><span class="rly-muted">产品 · 同一位联系人</span></div>
+        <small>先在 SuperAgent 分别绑定两条需求，再逐条确认同文提问。关闭问题后仍可模拟迟到回复。</small>
         ${questions.map(thread).join('')}
       </section>
       ${simulation()}
@@ -202,52 +209,58 @@ export function renderRelay(host, ctx) {
     target?.focus()
     ui.focus = null
   }
+  const attached = () => root.isConnected !== false && host.querySelector('.rly-root') === root
 
   root.onchange = event => {
-    if (event.target.dataset.rly !== 'sample') return
+    if (!attached() || event.target.dataset.rly !== 'sample') return
     ui.sample = event.target.value
     redraw('sample')
   }
   root.onkeydown = event => {
     if (event.key === 'Escape' && ui.preview) {
       event.stopPropagation()
-      const id = ui.preview.issue
-      ui.preview = null
-      redraw('preview', id)
+      act('cancel', ui.preview.issue, ui.preview.id)
     }
   }
   root.onclick = event => {
     const control = event.target.closest('button[data-rly]')
     if (!control || control.disabled) return
-    const { rly: type, id } = control.dataset
+    const { rly: type, id, ref } = control.dataset
+    act(type, id, ref)
+  }
+  function act(type, id, ref) {
+    if (!attached()) return
     const current = state.relay || newRelay()
     if (type === 'issue') return ctx.issue(id)
     if (type === 'continue' || type === 'open-run') {
       const { draft, run } = historyOf(ctx,id)
-      if (!draft) return ctx.toast('请先核对原会话、引用及需求版本')
+      if (!draft || (ref && ref !== draft.resume.questionId)) return ctx.toast('请先核对原会话、引用及需求版本')
       if (run) return ctx.openDsh(run.sessionId)
       if (type === 'open-run') return ctx.toast('原回执暂不可用，请核对运行中心')
       return ctx.chat(id, draft.text, draft.resume)
     }
-    if (type === 'preview') {
-      ui.preview = previewFor(current, state.items, id)
+    if (type === 'preview' || type === 'preview-same') {
+      ui.preview = previewFor(current, state.items, id, type === 'preview-same' ? 'same' : 'specific')
       if (!ui.preview) return ctx.toast('暂时无法预览，请核对当前状态')
       return redraw('cancel', id)
     }
-    if (type === 'cancel') {
-      ui.preview = null
-      return redraw('preview', id)
-    }
-    if (type === 'confirm' && ui.preview?.issue !== id) return
-    const action = { type, id, key: ui.sample, preview: ui.preview }
+    if (['confirm', 'cancel'].includes(type) && (ui.preview?.issue !== id || (ref && ref !== ui.preview.id))) return
+    const action = { type, id, ref, key: ui.sample, preview: ui.preview }
     const result = stepRelay(current, state.items, action, new Date().toLocaleTimeString('zh-CN', { hour12: false }))
+    const previewAction = ui.preview?.wording === 'same' ? 'preview-same' : 'preview'
     ui.preview = null
     if (result.relay !== current) {
       state.relay = result.relay
+      if (type === 'close' && ctx.ui.agent?.resume?.questionId === ref && ctx.ui.agent.resume.issueId === id) {
+        ctx.ui.agent = { id: '', draft: '' }
+      }
       ctx.save()
     }
     if (type === 'confirm' && result.relay !== current) ui.sample = id
-    ui.focus = { action: type === 'confirm' || type === 'read' ? 'sample' : type, id: '' }
+    if (type === 'reset' && ui.sample === id) ui.sample = 'plain'
+    ui.focus = type === 'cancel' ? { action: previewAction, id } :
+      type === 'close' ? { action: 'reset', id } : type === 'reset' ? { action: 'preview-same', id } :
+      { action: type === 'confirm' || type === 'read' ? 'sample' : type, id: '' }
     ctx.render()
     ctx.toast(result.notice)
   }

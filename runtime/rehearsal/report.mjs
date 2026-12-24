@@ -89,8 +89,8 @@ function summarize(db, focus) {
   return result
 }
 
-/** Bind the sole allowed database to the verified launch environment. No path comes from a tool call. */
-function createReader(query) {
+/** Bind a synchronous projection to the verified workbench. Each call opens a fresh read-only snapshot. */
+export function createReader(query) {
   let root
   try {
     root = reviewRoot()

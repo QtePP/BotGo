@@ -12,6 +12,9 @@ const observe=new Set(['user/message','agent/inbox/spliced','turn/start','turn/e
 const fail=(status)=>Object.assign(new Error('request rejected'),{http:status});
 const idPattern=/^PG-[0-9]{1,9}$/;
 const sites=new Set(['issues','repo','cases','logs','devices','cloud','events','db','bot']);
+const nativeTool='paymentgo_portal_native_read';
+const nativeRequest=id=>typeof id==='string'&&/^pg-[A-Za-z0-9_-]{1,157}$/.test(id);
+const ordinal=n=>Number.isSafeInteger(n)&&n>0;
 /** The portal pane accepts only a receipt from its own DSH call. URLs and form contents never enter the trace. */
 export function portalReceipt(row,event){
   if(row?.type!=='tool/result'||row.tool!=='paymentgo_portal'||row.status!=='returned'||!row.correlation)return;
@@ -36,9 +39,122 @@ export function summarize(event) {
   if(event.type==='turn/end')status=String(d.status?.kind??d.status??d.reason?.kind??'ended').slice(0,40);
   if(event.type==='approval/decided')status=['allowed-once','cancelled','unavailable','rejected'].includes(d.outcome)?d.outcome:'unknown';
   const type=event.type==='user/message'&&d.source?.kind!=='user'?'context/input':event.type;
-  const ref=event.type.startsWith('approval/')?d.id:type==='user/message'?d.source.rpcId:(d.callId??msg?.source?.callId??msg?.toolCallId??d.requestId??d.id);
-  return {seq:Number(event.seq),at:Number(event.time),type,tool:typeof action==='string'?action.slice(0,64):'',status,
+  let ref=event.type.startsWith('approval/')?d.id:type==='user/message'?d.source.rpcId:(d.callId??msg?.source?.callId??msg?.toolCallId??d.requestId??d.id);
+  const nativeResult=type==='tool/result'&&(action===nativeTool||d.meta?.issueId&&d.meta?.requestId!==undefined);
+  if((type==='tool/call'&&action===nativeTool||nativeResult)&&!nativeRequest(ref))ref='';
+  return {seq:Number(event.seq),at:Number(event.time),type,tool:!nativeResult&&typeof action==='string'?action.slice(0,64):'',status,
     correlation: String(ref??'').slice(0,160)};
+}
+
+// The installed desk plugin lives in the isolated profile, separately from rehearsal/pipeline.mjs.
+// Permit only the public fixture rows, including the exact failure text for the failed pipeline.
+const fixtureRows=new Map([
+  ['PG-251',['game-card','25102','09:10','success']],
+  ['PG-252',['transit-service','25202','09:20','failed']],
+  ['PG-253',['event-tracker','25302','09:30','running']],
+]);
+function nativeMetadata({issueId,mode,requestId},meta){
+  if(!nativeRequest(requestId)||!['native','latest'].includes(mode)||
+      typeof issueId!=='string'||!/^PG-[1-9]\d{0,8}$/.test(issueId))return;
+  const project='demo-project';
+  const {source,pipelineId,status,instanceId,marker}=meta??{};
+  let value;
+  if(source==='fixture-api'&&mode==='latest'&&fixtureRows.has(issueId)){
+    const [repository,number,time,outcome]=fixtureRows.get(issueId);
+    value={issueId,project,source,pipelineId:'DEMO-'+number,status:outcome,requestId,repository,
+      startedAt:'2026-12-23T'+time+':00.000Z',failureReason:outcome==='failed'?'重试用例未通过':'',evidenceId:'EVID-'+number};
+  }else if(['active','retained'].includes(source)&&typeof pipelineId==='string'&&/^DEMO-[1-9]\d{0,8}$/.test(pipelineId)&&
+      ['success','failed','running'].includes(status)&&[instanceId,marker].every(id=>typeof id==='string'&&/^[0-9a-f]{32}$/.test(id))){
+    value={issueId,project,source,pipelineId,status,requestId,instanceId,marker};
+  }
+  if(value&&isDeepStrictEqual(value,meta))return value;
+}
+
+/** Validate the stored projection before exposing any of its fields outside SQLite. */
+function sessionTraceRow({proof,...row}){
+  if(typeof proof!=='string'||row.type!=='tool/result'||row.tool!==nativeTool||row.status!=='returned')return row;
+  let stored;
+  try{stored=JSON.parse(proof)}
+  catch(error){
+    if(error instanceof SyntaxError)return row;
+    throw error;
+  }
+  const {mode,turnId,callSeq,localReceiptId,...meta}=stored??{};
+  if(ordinal(turnId)&&ordinal(callSeq)&&callSeq<row.seq&&typeof localReceiptId==='string'&&
+      /^PG-N-[a-f0-9]{64}$/.test(localReceiptId)&&nativeMetadata({issueId:meta.issueId,mode,requestId:row.correlation},meta)){
+    row.nativeProof=stored;
+  }
+  return row;
+}
+
+/** Keep only live call coordinates and public arguments. A restart cannot complete a pending call. */
+function createNativeTrace(db){
+  db.exec(`CREATE TABLE IF NOT EXISTS native_proof (
+    event INTEGER PRIMARY KEY REFERENCES trace(id) ON DELETE CASCADE,
+    callEvent INTEGER NOT NULL UNIQUE REFERENCES trace(id) ON DELETE CASCADE,
+    startEvent INTEGER NOT NULL REFERENCES trace(id) ON DELETE CASCADE,proof TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS native_start ON native_proof(startEvent)`);
+  // The trace may have been compacted while a tab was loading. Never recreate a missing parent.
+  const record=db.prepare(`INSERT INTO native_proof(event,callEvent,startEvent,proof)
+    SELECT r.id,c.id,s.id,? FROM trace r
+    JOIN trace c ON c.session=r.session AND c.correlation=r.correlation
+    JOIN trace s ON s.session=r.session WHERE r.id=? AND c.id=? AND s.id=?
+    AND NOT EXISTS (SELECT 1 FROM trace other WHERE other.session=r.session AND other.correlation=r.correlation
+      AND other.type IN ('tool/call','tool/result') AND other.id NOT IN (c.id,r.id))`);
+  const active=new Map();
+  return (sessionId,event,row,eventId)=>{
+    const {type,seq,data}=event;
+    const current=active.get(sessionId);
+    if(!eventId||!data||!Number.isSafeInteger(seq)||seq<0||!Number.isSafeInteger(event.time)||event.time<0||
+        (current&&seq<=current.lastSeq)||type==='turn/end'||type==='agent/error'){
+      active.delete(sessionId);
+      return;
+    }
+    if(type==='turn/start'){
+      active.delete(sessionId);
+      if(ordinal(data.turn)&&typeof sessionId==='string'&&sessionId.trim()===sessionId&&
+          sessionId.length>0&&sessionId.length<=180&&!sessionId.includes('\0')){
+        active.set(sessionId,{turnId:data.turn,startEvent:eventId,startSeq:seq,lastSeq:seq,calls:new Map()});
+      }
+      return;
+    }
+    if(!current)return;
+    current.lastSeq=seq;
+    const {turnId,startEvent,startSeq,calls}=current;
+    if(type==='step/end'||type==='step/start'){
+      calls.clear();
+      current.step=type==='step/start'&&data.turn===turnId?data.step:null;
+      return;
+    }
+    if(type!=='tool/call'&&type!=='tool/result')return;
+    const requestId=row.correlation;
+    if(!nativeRequest(requestId))return;
+    const {turn,step}=data;
+    if(type==='tool/call'){
+      // Only accept the two literal argument strings produced for a given issue by the local adapter.
+      const match=typeof data.arguments==='string'&&/^\{"issueId":"(PG-[1-9]\d{0,8})","mode":"(native|latest)"\}$/.exec(data.arguments);
+      if(data.name===nativeTool&&Object.keys(data).length===5&&turn===turnId&&ordinal(step)&&
+          (current.step===undefined||current.step===step)&&data.callId===requestId&&match){
+        calls.set(requestId,{issueId:match[1],mode:match[2],requestId,step,callSeq:seq,callEvent:eventId});
+      }
+      return;
+    }
+    const call=calls.get(requestId);
+    calls.delete(requestId);
+    const msg=data.message;
+    if(!call||row.tool!==nativeTool||row.status!=='returned'||turn!==turnId||step!==call.step||
+        event.surfaceOp!=='append'||!isDeepStrictEqual(event.sourceEventSeqs,[call.callSeq])||
+        Object.keys(data).length!==4||msg?.role!=='tool'||Object.keys(msg).length!==6||
+        msg.isError!==false||msg.toolCallId!==requestId||
+        typeof msg.id!=='string'||!/^[A-Za-z0-9_-]{1,180}$/.test(msg.id)||
+        !isDeepStrictEqual(msg.source,{kind:'tool',callId:requestId}))return;
+    const value=nativeMetadata(call,data.meta);
+    if(!value||!isDeepStrictEqual(msg.content,[{type:'text',text:JSON.stringify(data.meta)}]))return;
+    const {mode,callSeq,callEvent}=call;
+    const coordinates=[sessionId,turnId,startSeq,step,callSeq,seq,msg.id,mode,value];
+    const localReceiptId='PG-N-'+createHash('sha256').update(JSON.stringify(coordinates)).digest('hex');
+    record.run(JSON.stringify({...value,mode,turnId,callSeq,localReceiptId}),eventId,callEvent,startEvent);
+  };
 }
 
 /**
@@ -158,7 +274,10 @@ export function apply(ctx) {
   const change=db.prepare('UPDATE workspace SET rev=rev+1,body=? WHERE id=1 AND rev=?');
   const page=db.prepare('SELECT * FROM trace ORDER BY id DESC LIMIT 400');
   db.exec('PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS portal_proof (event INTEGER PRIMARY KEY REFERENCES trace(id) ON DELETE CASCADE, portalId TEXT NOT NULL, tabId TEXT NOT NULL, issueId TEXT NOT NULL, revision INTEGER NOT NULL)');
-  const single=db.prepare('SELECT t.*,p.portalId,p.tabId,p.issueId,p.revision FROM trace t LEFT JOIN portal_proof p ON t.id=p.event WHERE t.session=? ORDER BY t.id DESC LIMIT 150');
+  const observeNative=createNativeTrace(db);
+  const single=db.prepare(`SELECT t.*,p.portalId,p.tabId,p.issueId,p.revision,n.proof
+    FROM trace t LEFT JOIN portal_proof p ON t.id=p.event LEFT JOIN native_proof n ON t.id=n.event
+    WHERE t.session=? ORDER BY t.id DESC LIMIT 150`);
   const recordProof=db.prepare('INSERT INTO portal_proof(event,portalId,tabId,issueId,revision) VALUES (?,?,?,?,?)');
   const lookup=db.prepare("SELECT tool FROM trace WHERE session=? AND correlation=? AND type=? ORDER BY id DESC LIMIT 1");
   db.exec("CREATE INDEX IF NOT EXISTS trace_parent ON trace(session,correlation,type);");
@@ -182,6 +301,7 @@ export function apply(ctx) {
       }
       const info=stmt.run(session.id,row.seq,Math.floor(row.at),row.type,row.tool,row.status,row.correlation);
       if(info.changes)ledger.observe(session.id,e);
+      observeNative(session.id,e,row,info.changes&&info.lastInsertRowid);
       const proof=portalReceipt(row,e);
       if(info.changes&&proof)recordProof.run(info.lastInsertRowid,proof.portalId,proof.tabId,proof.issueId,proof.revision);
       if(info.changes&&info.lastInsertRowid%500===0)compact.run(info.lastInsertRowid-10000);
@@ -244,7 +364,8 @@ export function apply(ctx) {
   });
   route('trace','GET',req=>{
     const id=new URL(req.url,'http://127.0.0.1').searchParams.get('session');
-    return {trace:id?single.all(id):page.all(),diagnostic,...(!id&&{overview:overview.get(),pending:pending.all(),replyRuns:ledger.rows()})};
+    const trace=id?single.all(id).map(sessionTraceRow):page.all();
+    return {trace,diagnostic,...(!id&&{overview:overview.get(),pending:pending.all(),replyRuns:ledger.rows()})};
   });
   route('scope','POST',async req=>{
     const {id,assignment}=await body(req);

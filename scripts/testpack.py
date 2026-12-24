@@ -1,6 +1,6 @@
 """Package only approved build inputs for the isolated Windows candidate."""
 from pathlib import Path
-import hashlib, sys, zipfile
+import hashlib, json, sys, zipfile
 sys.dont_write_bytecode = True
 from assemble import SOURCE_FILES
 from verify import REQUIRED, inspect_text, require
@@ -8,6 +8,8 @@ from verify import REQUIRED, inspect_text, require
 root = Path(__file__).resolve().parents[1]
 def create(path):
     files = sorted(SOURCE_FILES | {'runtime/' + n for n in REQUIRED})
+    require(files == json.loads((root / 'scripts' / 'review-inputs.json').read_text(encoding='utf8')),
+            'the direct Windows review and source overlay must use the same inputs')
     payload = {}
     for name in files:
         source = root / name

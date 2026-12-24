@@ -6,6 +6,7 @@ import { extraQueries } from './briefing.mjs'
 import { REPORT, createReportReader, createHandoffReader, createPortalReader, reportSchema } from './report.mjs'
 import { HANDOFF, handoffRefusal, handoffSchema } from './handoff.mjs'
 import { PORTAL, portalRefusal, portalSchema } from './portal.mjs'
+import { NATIVE, createNativeReader, nativeSchema } from './native.mjs'
 import { MODEL, PROVIDER, READ, WRITE, streamReply } from './engine.mjs'
 
 export const name = 'paymentgo-rehearsal'
@@ -18,6 +19,11 @@ function checkRoute(provider, model) {
 }
 
 class RehearsalAdapter extends LlmAdapter {
+  constructor(native) {
+    super()
+    this.native = native
+  }
+
   providerInfo(provider) {
     return { id: provider, name: 'PaymentGo 本地演练' }
   }
@@ -37,7 +43,7 @@ class RehearsalAdapter extends LlmAdapter {
     if (['stop', 'temperature', 'reasoningEffort', 'maxTokens'].some(key => options[key] !== undefined)) {
       throw new LlmError('合成对话不接受模型生成参数。', 'UNSUPPORTED_OPTION')
     }
-    return streamReply(options)
+    return streamReply(options, this.native)
   }
 }
 
@@ -57,7 +63,8 @@ const output = {
 
 /** Effect-scoped registrations are removed together when the plugin unloads. */
 export function apply(ctx) {
-  ctx.llm.registerAdapter([PROVIDER], new RehearsalAdapter())
+  const native = createNativeReader()
+  ctx.llm.registerAdapter([PROVIDER], new RehearsalAdapter(native))
   ctx.on('llm/stream', (options, next) => {
     checkRoute(options.provider, options.model)
     return next()
@@ -68,12 +75,33 @@ export function apply(ctx) {
   const readHandoff = createHandoffReader()
   const readPortal = createPortalReader()
   ctx.tools.guard(exec => {
-    if ((readReport && exec.name === REPORT) || (readHandoff && exec.name === HANDOFF) || (readPortal && exec.name === PORTAL)) {
+    if ((readReport && exec.name === REPORT) || (readHandoff && exec.name === HANDOFF)
+      || (readPortal && exec.name === PORTAL) || (native && exec.name === NATIVE)) {
       if (!exec.agent?.session?.id || !exec.callId || exec.parent !== undefined) return '仅允许会话直接查询本地工作台。'
       return
     }
     return counter.guard(exec)
   })
+  if (native) {
+    ctx.on('agent/status', ({ agent, status }) => {
+      if (status === 'idle') native.clear(agent.session.id)
+    })
+    ctx.tools.register(defineTool({
+      name: NATIVE,
+      description: '只读主会话所绑定需求的合成流水线。仅查询最近流水线且未打开对应原生页时可查询本地合成 API。',
+      parameters: {
+        issueId: { type: 'string', required: true, description: '当前需求编号。' },
+        mode: { type: 'string', required: true, enum: ['native', 'latest'], description: '读取原生门户或查询最近流水线。' },
+      },
+      host: 'independent',
+      output: { ...output, schema: nativeSchema },
+      async execute(args, exec) {
+        const result = await native.execute(args, exec)
+        if (!result.ok) throw new HarnessError(result.message, result.code)
+        return result.value
+      },
+    }))
+  }
   if (readReport) {
     ctx.tools.register(defineTool({
       name: REPORT,

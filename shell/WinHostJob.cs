@@ -20,6 +20,13 @@ namespace PaymentGo
         private string testRoot;
         private FileStream input;
         private Task output;
+        private readonly object gate = new object();
+        private Task sending = Task.CompletedTask;
+        private int outstanding;
+        private volatile bool stopping;
+        private volatile bool stopObserved;
+        internal bool StopObserved { get { return stopObserved; } }
+        internal event Action<string> PortalRequested;
         private readonly TaskCompletionSource<string> greeting =
             new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task<string> Ready { get { return greeting.Task; } }
@@ -156,36 +163,89 @@ namespace PaymentGo
             }
         }
 
-        // Read one bounded line. Keep draining after the handshake so a noisy plugin cannot block shutdown.
+        // The first frame is the private greeting. Following lines can request
+        // metadata only. Drop a whole oversized frame including its tail.
         private void ReadOutput(Stream pipe)
         {
             using (pipe)
+            using (var line = new MemoryStream())
             {
                 try
                 {
-                    var line = new MemoryStream();
+                    bool discard = false;
                     var data = new byte[4096];
                     int count;
                     while ((count = pipe.Read(data, 0, data.Length)) > 0)
                     {
-                        if (greeting.Task.IsCompleted) continue;
-                        int end = Array.IndexOf(data, (byte)'\n', 0, count);
-                        int length = end < 0 ? count : end;
-                        if (line.Length + length > 4096) greeting.TrySetResult(null);
-                        else
+                        for (int i = 0; i < count; i++)
                         {
-                            line.Write(data, 0, length);
-                            if (end >= 0)
+                            if (data[i] != 10)
                             {
-                                greeting.TrySetResult(Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r'));
-                                line.Dispose();
+                                if (line.Length >= 4096) discard = true;
+                                if (!discard) line.WriteByte(data[i]);
+                                continue;
                             }
+                            string frame = discard ? null : Encoding.UTF8.GetString(line.ToArray()).TrimEnd('\r');
+                            line.SetLength(0);
+                            discard = false;
+                            if (greeting.TrySetResult(frame)) continue;
+                            if (stopping && frame == "{\"type\":\"stopping\"}") { stopObserved = true; continue; }
+                            if (frame != null && frame.StartsWith("{\"type\":\"portal-read\",", StringComparison.Ordinal))
+                                PortalRequested?.Invoke(frame);
                         }
                     }
                 }
                 catch (IOException) { /* The other pipe end closed during startup or shutdown. */ }
                 finally { greeting.TrySetResult(null); }
             }
+        }
+
+        // FIFO writes use a worker, never the WinForms thread. Closing seals
+        // the queue and terminates only this job if the reader stopped draining.
+        internal void ReplyPortal(string json)
+        {
+            if (String.IsNullOrEmpty(json) || json.Length > 2048 || json.IndexOfAny(new[] { '\r', '\n' }) >= 0) return;
+            SendFrame(json, false);
+        }
+
+        private Task SendFrame(string line, bool last)
+        {
+            lock (gate)
+            {
+                if (stopping || input == null || (!last && outstanding >= 16)) return sending;
+                if (last) stopping = true;
+                outstanding++;
+                sending = sending.ContinueWith(previous =>
+                {
+                    try
+                    {
+                        if (!Interrupted)
+                        {
+                            byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
+                            input.Write(bytes, 0, bytes.Length);
+                            input.Flush();
+                            if (last) StopSent = true;
+                        }
+                    }
+                    catch (IOException) { /* A failed pipe is terminal. The request expires at the reader. */ }
+                    finally
+                    {
+                        lock (gate) outstanding--;
+                        if (last)
+                        {
+                            try { input.Dispose(); }
+                            catch (IOException) { /* The child already exited. */ }
+                        }
+                    }
+                }, TaskScheduler.Default);
+                return sending;
+            }
+        }
+
+        // Seal the command stream while WinForms can still dispatch the browser's final callbacks.
+        internal void RequestStop()
+        {
+            if (input != null && !Interrupted && process != IntPtr.Zero) SendFrame("stop", true);
         }
 
         private bool Empty()
@@ -212,22 +272,7 @@ namespace PaymentGo
             try
             {
                 if (process == IntPtr.Zero) return;
-                if (input != null && !Interrupted && !HasExited)
-                {
-                    try
-                    {
-                        byte[] bytes = Encoding.ASCII.GetBytes("stop\n");
-                        input.Write(bytes, 0, bytes.Length);
-                        input.Flush();
-                        StopSent = true;
-                    }
-                    catch (IOException) { /* Exit and job accounting are checked below. */ }
-                }
-                if (input != null)
-                {
-                    try { input.Dispose(); }
-                    catch (IOException) { /* Broken pipe while the child was already exiting. */ }
-                }
+                if (input != null) SendFrame("stop", true).Wait(1200);
                 WaitForSingleObject(process, 10000);
                 if (!Empty())
                 {

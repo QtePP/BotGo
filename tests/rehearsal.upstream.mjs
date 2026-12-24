@@ -13,6 +13,8 @@ import { MODEL, PROVIDER, READ, WRITE } from '../runtime/rehearsal/engine.mjs'
 import { REPORT } from '../runtime/rehearsal/report.mjs'
 import { HANDOFF } from '../runtime/rehearsal/handoff.mjs'
 import { PORTAL } from '../runtime/rehearsal/portal.mjs'
+import { NATIVE } from '../runtime/rehearsal/native.mjs'
+import { portalBridge } from '../runtime/portal-bridge.mjs'
 import { isolatedBoard, handoffFixture, traceFixture, portalFixture } from './rehearsal.fixture.mjs'
 
 // Test workers must never consult a board inherited from the launching shell.
@@ -32,7 +34,7 @@ const row = id => entries.find(entry => entry.id === id)
 test('alpha.1 composes the official Web bundles, picker and isolated rehearsal overlay', () => {
   assert.equal(row('paymentgo-rehearsal').name, new URL('index.mjs', overlay).href)
   assert.deepEqual(row('agent-default-model').config, { provider: PROVIDER, model: MODEL })
-  assert.deepEqual(row('tool-registry-native').config.allow, [READ, WRITE, REPORT, HANDOFF, PORTAL])
+  assert.deepEqual(row('tool-registry-native').config.allow, [READ, WRITE, REPORT, HANDOFF, PORTAL, NATIVE])
   assert.deepEqual(row('preset-standard').config.plugins.map(plugin => plugin.id), ['persona'])
   assert.equal(row('approval').config.policy, 'ask')
   assert.equal(row('sandbox-policy').config.mode, 'read-only')
@@ -211,4 +213,105 @@ test('alpha.1 portal verification commits only four public metadata fields on a 
   assert.ok(results.slice(1).every(result => result.meta === undefined))
   assert.doesNotMatch(JSON.stringify(events), /private-/)
   assert.equal(events.some(e => e.type === 'approval/asked'), false)
+})
+
+test('alpha.1 issues Session-scoped native reads and allows only explicit NO_TAB to select fixture data', { timeout: 25000 }, async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const fixture = isolatedBoard(t)
+  const db = fixture.open()
+  await mountAgentLoopTestDependencies(ctx)
+  const loop = await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(Approval, row('approval').config)
+  ctx.provide('webServer', { register() { return () => {} } })
+  await ctx.plugin(await import('../runtime/plugins/desk/index.js'))
+  const module = await import(row('paymentgo-rehearsal').name)
+  const disconnected = ctx.plugin(module)
+  await disconnected
+  assert.equal(ctx.tools.getAll().some(tool => tool.name === NATIVE), false)
+  await disconnected.dispose()
+
+  const key = Symbol.for('paymentgo.portal.read')
+  assert.equal(globalThis[key], undefined)
+  t.after(() => { delete globalThis[key] })
+  const requests = []
+  const page = {
+    issueId: 'PG-251', project: 'demo-project', source: 'active', pipelineId: 'DEMO-25102',
+    status: 'success', instanceId: 'a'.repeat(32), marker: 'b'.repeat(32),
+  }
+  let response = { ok: true, ...page }
+  const frames = []
+  const bridge = portalBridge({
+    write(line, done) {
+      const frame = JSON.parse(line)
+      frames.push(frame)
+      const { id, session, request, issueId } = frame
+      const answer = { type: 'portal-result', id, session, request, issueId, ...response }
+      queueMicrotask(() => bridge.receive(JSON.stringify(answer) + '\n'))
+      done()
+    },
+    stop() {},
+  })
+  t.after(bridge.shutdown)
+  globalThis[key] = request => {
+    requests.push(request)
+    return bridge.read(request)
+  }
+  const plugin = ctx.plugin(module)
+  await plugin
+  assert.equal(ctx.tools.getAll().filter(tool => tool.name === NATIVE).length, 1)
+  const agent = await loop.create('rehearsal-native', row('agent-default-model').config)
+  const prompt = conversation(ctx, agent)
+  fixture.save([{ id: page.issueId, sessionId: agent.session.id, title: 'private-title' }])
+  assert.match(await prompt('读取原生门户 PG-251'), /原生门户当前页.*PG-251.*DEMO-25102.*成功/)
+  response = { ...response, source: 'retained' }
+  assert.match(await prompt('查询最近流水线 PG-251'), /保留页.*DEMO-25102/)
+  response = { ok: false, code: 'EDITING' }
+  assert.match(await prompt('查询最近流水线 PG-251'), /页面正在编辑/)
+  response = { ok: false, code: 'NO_TAB' }
+  assert.match(await prompt('读取原生门户 PG-251'), /未打开对应的原生门户/)
+  assert.match(await prompt('查询最近流水线 PG-251'), /本地合成 API.*DEMO-25102[\s\S]*game-card.*EVID-25102/)
+  assert.match(await prompt('查询最近流水线 PG-252'), /读取权限无效/)
+  const events = await agent.session.readEvents()
+  const calls = events.filter(e => e.type === 'tool/call').map(e => e.data)
+  const results = events.filter(e => e.type === 'tool/result').map(e => e.data)
+  assert.deepEqual(calls.map(c => c.name), Array(6).fill(NATIVE))
+  assert.equal(new Set(calls.map(c => c.callId)).size, 6)
+  assert.deepEqual(requests.map(r => r.requestId), calls.slice(0, 5).map(c => c.callId))
+  assert.ok(requests.every(r => r.issueId === page.issueId && r.sessionId === agent.session.id && r.signal instanceof AbortSignal))
+  assert.equal(new Set(frames.map(frame => frame.id)).size, 5)
+  assert.equal(new Set(frames.map(frame => frame.request)).size, 5)
+  for (const frame of frames) {
+    assert.deepEqual(Object.keys(frame).sort(), ['id', 'issueId', 'request', 'session', 'type'])
+    assert.equal(frame.type, 'portal-read')
+    assert.equal(frame.issueId, page.issueId)
+  }
+  assert.doesNotMatch(JSON.stringify(frames), /private-title|rehearsal-native|pg-/)
+  assert.deepEqual(results.map(r => r.message.isError), [false, false, true, true, false, true])
+  assert.deepEqual(results.map(r => r.message.toolCallId), calls.map(c => c.callId))
+  assert.deepEqual(results.map(r => r.message.source.callId), calls.map(c => c.callId))
+  for (const [index, result] of results.entries()) {
+    if (result.message.isError) assert.equal(result.meta, undefined)
+    else {
+      assert.deepEqual(JSON.parse(result.message.content[0].text), result.meta)
+      assert.equal(result.meta.requestId, calls[index].callId)
+    }
+  }
+  assert.deepEqual(results[0].meta, { ...page, requestId: calls[0].callId })
+  assert.equal(results[1].meta.source, 'retained')
+  assert.equal(results[2].error.code, 'PAYMENTGO_NATIVE_EDITING')
+  assert.equal(results[3].error.code, 'PAYMENTGO_NATIVE_NO_TAB')
+  assert.equal(results[4].meta.source, 'fixture-api')
+  assert.equal(results[4].meta.marker, undefined)
+  assert.equal(results[5].error.code, 'PAYMENTGO_NATIVE_SCOPE_MISMATCH')
+  assert.equal(events.some(e => e.type === 'approval/asked'), false)
+  assert.doesNotMatch(JSON.stringify(events), /private-title/)
+  const proofs = db.prepare('SELECT proof FROM native_proof ORDER BY event').all().map(row => JSON.parse(row.proof))
+  assert.deepEqual(proofs.map(proof => proof.source), ['active', 'retained', 'fixture-api'])
+  assert.deepEqual(proofs.map(proof => proof.requestId), [calls[0].callId, calls[1].callId, calls[4].callId])
+  assert.equal(new Set(proofs.map(proof => proof.localReceiptId)).size, 3)
+  assert.ok(proofs.every(proof => /^PG-N-[0-9a-f]{64}$/.test(proof.localReceiptId)))
+  assert.doesNotMatch(JSON.stringify(proofs), /private-title|rehearsal-native/)
+  await plugin.dispose()
+  assert.deepEqual(ctx.tools.getAll(), [])
 })

@@ -257,7 +257,240 @@ async function handoff(owner){
  assert(out.sid===owner&&out.records.some(r=>r.type==='tool/result'&&r.status==='failed'),'owner cannot impersonate');
  await shown('未能核对交接','owner rejected');
 }
+// Exactly one question remains open. A plain reply must still not trigger a turn.
+async function ambiguousReplies(owner, other) {
+ const seq = await last()
+ for (const id of ['PG-251','PG-253']) {
+   click(rly('close',id))
+   click(rly('reset',id))
+   click(rly('preview-same',id))
+   click(rly('confirm',id))
+ }
+ const questions = all('.rly-thread > p')
+ assert(questions.length===2&&questions[0].textContent===questions[1].textContent, 'same text questions')
+ click(rly('close','PG-253'))
+ const count=all('.rly-inbox-row').length
+ set(rly('sample'),'plain');click(rly('simulate'))
+ assert(all('.rly-inbox-row').length===count+1&&!one(rly('continue')),'no unique fallback')
+ set(rly('sample'),'PG-253');click(rly('simulate'))
+ await until(()=>window.__pgBusy===false,'save closed question')
+ const snapshot=await state()
+ const questionsSent=snapshot.relay.events.filter(e=>e.kind==='question').slice(-2)
+ const messages=snapshot.relay.events.filter(e=>e.kind==='incoming').slice(-2)
+ assert(owner!==other&&questionsSent[0].sessionId===owner&&questionsSent[1].sessionId===other&&
+   messages[0].route==='inbox'&&!messages[0].ref&&messages[1].route==='held'&&
+   messages[1].ref===questionsSent[1].id&&!one(rly('continue'))&&!one('.rly-conclusion')&&
+   (await get('trace')).replyRuns.length===0&&await last()===seq,'ambiguous reply refused')
+ set(rly('sample'),'PG-251');click(rly('simulate'))
+ click(rly('replay'))
+ assert(all(rly('continue')).length===1&&one(rly('continue','PG-251'))&&await last()===seq,'only precise open quote can continue')
+ checkResult.ambiguous={unquotedRuns:0,closedRuns:0,distinctSessions:true}
+}
+function nativeCommand(action, fields = {}) {
+ const channel='paymentgo.native.v1', id=crypto.randomUUID().replaceAll('-','')
+ const port=window.chrome.webview
+ return new Promise((resolve,reject)=>{
+   const stop=()=>{clearTimeout(timer);port.removeEventListener('message',receive)}
+   const receive=e=>{
+     if(e.data?.channel!==channel||e.data.id!==id)return
+     stop();resolve(e.data)
+   }
+   const timer=setTimeout(()=>{stop();reject(Error('native timeout'))},16000)
+   port.addEventListener('message',receive)
+   port.postMessage({...fields,channel,id,action})
+ })
+}
+const probe=(op,fields)=>nativeCommand('probe',{op,...fields})
+const stats=()=>probe('stats')
+const np=(k,id)=>'[data-native="'+k+'"]'+(id?'[data-tab="'+id+'"]':'')
+async function waitNative(issue) {
+ return until(async()=>{
+   if (!one('[data-native-active="'+issue+'"]')||!one('[data-native-area]'))return
+   const s=await stats()
+   return s.visible===1&&s.tabs.find(t=>t.tabId===s.selected)?.issueId===issue&&s
+ },'visible pane '+issue,24000)
+}
+async function nativeSuite() {
+ assert(!!window.chrome?.webview,'native WebView2 channel')
+ const id='PG-252', read='读取原生门户 '+id, latest='查询最近流水线 '+id
+ const owner=mine(await state(),id)
+ const tool='paymentgo_portal_native_read'
+ const reply=out=>out.records.find(e=>e.tool===tool&&e.type==='tool/result')
+ const denied=async (out,reason)=>{
+   const result=reply(out), s=await stats()
+   assert(out.sid===owner&&result?.status==='failed'&&!result.nativeProof&&s.outcome===reason,'refused '+reason)
+ }
+ const evidence=async (out,source)=>{
+   const result=reply(out),proof=result?.nativeProof,call=out.records.find(e=>e.type==='tool/call'&&e.tool===tool)
+   const s=await stats()
+   assert(out.sid===owner&&result?.status==='returned'&&proof?.source===source&&
+     proof.issueId===id&&proof.callSeq===call?.seq&&proof.turnId>0&&proof.requestId===call?.correlation&&
+     proof.requestId===result.correlation&&/^PG-N-[0-9a-f]{64}$/.test(proof.localReceiptId)&&
+     s.session===await hash(owner)&&s.request===await hash(proof.requestId),'bound proof '+source)
+   return proof
+ }
+ await go('portals')
+ click(pg('portalSection','native'))
+ await until(()=>one(np('open')),'native controls ready')
+ assert((await stats()).created===0,'no eager pane')
+ set('[data-native-issue]','PG-251')
+ click(np('open'));const a=await waitNative('PG-251')
+ set('[data-native-issue]',id)
+ click(np('open'));const b=await waitNative(id)
+ const tab=b.tabs.find(t=>t.tabId===b.selected)
+ const address={tabId:tab.tabId,instanceId:tab.instanceId,scope:b.scope}
+ const lookup={scope:b.scope,owner:'local-owner',workspace:'local-workbench',project:'demo-project',
+   origin:'https://portal.example.invalid',issueId:id}
+ const details=()=>probe('inspect',address)
+ const waitUnbound=()=>until(async()=>{const s=await stats();return !s.visible&&!s.focused&&!s.lease&&s},'pane hidden without focus')
+ assert(a.created===1&&b.created===2&&a.tabs[0].instanceId!==tab.instanceId,'two distinct native tabs')
+ assert((await nativeCommand('open',{scope:b.scope,issueId:'PG-247'})).code==='SCOPE_MISMATCH','unconfigured sample refused')
+ const other=await nativeCommand('find-retained',{...lookup,issueId:'PG-251'})
+ assert(other.instanceId===a.tabs[0].instanceId&&other.source==='retained'&&other.status==='success','exact object on same origin')
+ const first=await nativeCommand('find-visible',lookup)
+ assert(first.ok&&first.instanceId===tab.instanceId&&first.source==='active'&&first.pipelineId==='DEMO-25202'&&first.status==='failed','visible matching object')
+ await shot('28-native-pipeline')
+ const scrolled=await probe('scroll',address)
+ assert(scrolled.ok&&scrolled.scrollY>0,'scrolled live document')
+ assert((await probe('focus',address)).ok,'native focus probe')
+ click(np('read'))
+ await until(()=>one('#pg-ask')?.value===read,'draft for native pane')
+ const hidden=await waitUnbound()
+ one('#pg-ask').focus()
+ assert(!hidden.focused&&document.activeElement===one('#pg-ask')&&
+   (await nativeCommand('find-visible',lookup)).code==='NO_TAB','hidden is not visible')
+ const retained=await nativeCommand('find-retained',lookup)
+ assert(retained.source==='retained'&&retained.marker===first.marker,'retained lookup')
+ const result=await send(id,null)
+ const proof=await evidence(result,'retained')
+ const r=await stats()
+ assert(proof.instanceId===first.instanceId&&proof.marker===first.marker&&proof.status==='failed'&&
+   r.instance===tab.instanceId&&r.visible===0&&r.reads===1&&r.pinned,'native retained DSH receipt')
+ await shown('已读取原生门户保留页','native result rendered')
+ await shot('29-native-receipt')
+ await go('portals')
+ const back=await waitNative(id), end=await details()
+ checkResult.native={
+   createdBefore:b.created,createdAfter:back.created,destroyedBefore:b.destroyed,destroyedAfter:back.destroyed,
+   instanceBefore:tab.instanceId.slice(0,12),instanceRead:proof.instanceId.slice(0,12),instanceAfter:end.instanceId?.slice(0,12),
+   markerBefore:first.marker.slice(0,12),markerAfter:end.marker?.slice(0,12),scrollBefore:scrolled.scrollY,scrollAfter:end.scrollY,
+   navigationBefore:scrolled.nav,navigationAfter:end.nav,source:proof.source,session:r.session,request:r.request,
+   turn:proof.turnId,localReceipt:proof.localReceiptId.slice(0,17),events:back.history
+ }
+ assert(back.selected===tab.tabId&&end.instanceId===tab.instanceId&&end.marker===first.marker&&
+   end.nav===scrolled.nav&&end.scrollY===scrolled.scrollY&&b.created===back.created&&b.destroyed===back.destroyed,'native portal lifetime')
+ const stale={...address,lease:b.lease}
+ assert(back.lease!==b.lease&&(await nativeCommand('release',stale)).code==='STALE'&&
+   (await nativeCommand('layout',{...stale,x:0,y:0,width:340,height:260})).code==='STALE'&&
+   (await stats()).lease===back.lease,'obsolete callbacks refused')
+ click(pg('help'));await waitUnbound()
+ assert(!!one('.pg-modal'),'modal unobstructed')
+ click('.pg-modal '+pg('dismiss'));await waitNative(id)
+ for (const next of ['overview','cases','ops','agent','todos','studio','agent','agent']) {
+   await go(next)
+   const off=await waitUnbound()
+   assert(off.bindings===off.releases,'no lingering binding '+next)
+   await go('portals');await waitNative(id)
+ }
+ const after=await stats()
+ assert(after.bindings-after.releases===1&&after.created===b.created&&after.destroyed===b.destroyed&&
+   after.selected===b.selected&&(await details()).marker===first.marker,'native switch stress')
+ Object.assign(checkResult.native,{switches:8,bindings:after.bindings,releases:after.releases,stale:after.stale})
+ for(const key of ['owner','workspace','project','origin']){
+   assert((await nativeCommand('find-retained',{...lookup,[key]:'other'})).code==='SCOPE_MISMATCH','refuse wrong '+key)
+ }
+ click(np('take'))
+ await until(()=>one(np('return')),'take pending')
+ await denied(await send(id,latest),'HUMAN_CONTROL')
+ await go('portals');await waitNative(id)
+ click(np('return'))
+ await until(()=>one(np('take')),'returned control')
+ await waitNative(id)
+ assert((await probe('edit',address)).editing,'dirty in page')
+ await denied(await send(id,latest),'EDITING')
+ await go('portals');await waitNative(id)
+ assert((await details()).editing,'dirty preserved')
+ assert((await probe('reset',address)).editing===false,'cleared synthetic edit')
+ const duplicate=await probe('duplicate',{issueId:id})
+ assert(duplicate.ok&&duplicate.tabs.length===3&&(await nativeCommand('find-retained',lookup)).code==='AMBIGUOUS','multiple exact matches refused')
+ const copy=duplicate.tabs.find(t=>t.tabId===duplicate.selected)
+ await nativeCommand('close',{scope:b.scope,tabId:copy.tabId,instanceId:copy.instanceId})
+ assert((await nativeCommand('find-retained',lookup)).instanceId===tab.instanceId,'restored read after handback')
+ const beforeRace=await stats()
+ assert((await probe('hold')).ok,'arm read barrier')
+ // Leave the composer in the same task as clicking Send. The pending scope lookup must
+ // not navigate back to DSH once the user has explicitly chosen the portal.
+ await go('agent');await waitUnbound()
+ set('#pg-target',id);set('#pg-ask',latest)
+ const raceStart=await last()
+ const portalLink=all('nav button,nav [role="button"],nav span,nav a').find(el=>el.textContent.trim()===labels.portals)
+ assert(!!portalLink,'native navigation target')
+ click(pg('submit'));portalLink.click()
+ await waitNative(id)
+ await until(async()=>{const current=await stats();return current.waiting&&current.selected===tab.tabId&&current.visible===1},'hold between two native reads')
+ const held=await logSince(owner,raceStart)
+ assert(held.filter(e=>e.type==='tool/call'&&e.tool===tool).length===1&&!held.some(e=>e.type==='turn/end')&&
+   one('[data-pg-app=portals]')&&one(np('close',tab.tabId)),'late send preserves portal')
+ click(np('close',tab.tabId))
+ await until(async()=>{const current=await stats();return current.waiting&&!current.tabs.some(t=>t.tabId===tab.tabId)},'close while reading')
+ const repeated=await nativeCommand('close',address)
+ await probe('resume')
+ const records=await until(async()=>{const events=await logSince(owner,raceStart);return events.some(e=>e.type==='turn/end')&&events},'closed read settled')
+ assert(records.filter(e=>e.type==='turn/start').length===1&&records.filter(e=>e.type==='turn/end').length===1&&
+   !records.some(e=>e.type==='agent/error')&&one('[data-pg-app=portals]'),'late result does not change view')
+ await denied({sid:owner,records},'CLOSED')
+ await go('agent')
+ const closed=await waitUnbound()
+ assert(repeated.code==='CLOSED'&&closed.destroyed===beforeRace.destroyed+1&&closed.created===beforeRace.created&&
+   !closed.tabs.some(t=>t.issueId===id),'native close race')
+ const afterClose=await send(id,latest)
+ const api=await evidence(afterClose,'fixture-api')
+ await shown('重试用例未通过','pipeline failure reason')
+ const noTab=await stats()
+ assert(api.repository==='transit-service'&&api.startedAt==='2026-12-23T09:20:00.000Z'&&api.evidenceId==='EVID-25202'&&
+   api.pipelineId==='DEMO-25202'&&api.status==='failed'&&noTab.outcome==='NO_TAB'&&noTab.selected===closed.selected&&
+   noTab.visible===0&&noTab.created===closed.created,'native no-tab pipeline')
+ Object.assign(checkResult.native,{closedOnce:closed.destroyed-beforeRace.destroyed,noTab:api.source,run:api.pipelineId,
+   status:api.status,proof:api.evidenceId,apiRequest:noTab.request,apiTurn:api.turnId,apiReceipt:api.localReceiptId.slice(0,17)})
+ await shot('30-no-tab')
+ await go('ops');click('[data-ops-tab=sessions]');click(pg('selectRun',owner))
+ click(pg('refreshRun',owner))
+ await until(()=>all('.np-trace').length>=2,'native evidence in trajectory')
+ await go('portals');await waitNative('PG-251')
+ const survivor=a.tabs[0]
+ click(np('read'))
+ await until(()=>one(pg('cancelPortal')),'pin old draft')
+ await go('portals');await waitNative('PG-251')
+ click(np('close',survivor.tabId))
+ await until(()=>one('.np-intro'),'last tab closes')
+ set('[data-native-issue]','PG-251');click(np('open'))
+ const renewed=await waitNative('PG-251')
+ const original=renewed.tabs.find(t=>t.tabId===renewed.selected)
+ assert(original.instanceId!==survivor.instanceId,'explicit reopen is a new instance')
+ await go('agent')
+ const unchanged=await last()
+ click(pg('submit'))
+ await until(()=>one('.pg-toast:not([hidden])')?.textContent.includes('原标签已关闭'),'reject replaced draft')
+ assert(unchanged===await last()&&one(pg('cancelPortal')),'pinned draft cannot read replacement')
+ click(pg('cancelPortal'))
+ await go('portals');await waitNative('PG-251')
+ assert((await probe('navigate',original)).code==='NAV_CHANGED'&&
+   (await nativeCommand('find-retained',{...lookup,issueId:'PG-251'})).code==='NAV_CHANGED','same-origin object changed')
+ const isolated=await probe('other')
+ const prior=await nativeCommand('find-retained',lookup)
+ const blocked=await nativeCommand('open',{scope:isolated.scope,issueId:id})
+ const restored=await probe('restore')
+ const invalid=await nativeCommand('bind',{...original,scope:b.scope})
+ const final=await stats()
+ assert(isolated.scope!==b.scope&&restored.scope!==isolated.scope&&prior.code==='SCOPE_MISMATCH'&&
+   invalid.code==='SCOPE_MISMATCH'&&blocked.code==='SCOPE_MISMATCH'&&!final.tabs.length&&
+   final.bindings===final.releases&&final.created===final.destroyed,'native isolation')
+ Object.assign(checkResult.native,{created:final.created,destroyed:final.destroyed,finalVisible:final.visible})
+ await go('agent')
+}
 async function relay(owner){
+ const peer=await send('PG-253','需求会话核对 PG-253');
+ assert(peer.sid!==owner,'independent peer session');
  await go('todos');
  phase('relay setup');
  click(pg('todo-tab','relay'));
@@ -276,6 +509,7 @@ async function relay(owner){
  click(rly('replay'));
  assert(all('.rly-event').length===n&&all('.rly-conclusion').length===2,'no duplicate after replay');
  await shot('11-private-routing');
+ await ambiguousReplies(owner,peer.sid);
  const seq=await last();
  click(rly('continue','PG-251'));
  await until(()=>one('#pg-ask')?.value?.includes('林然的模拟回复'),'verify draft');
@@ -292,6 +526,8 @@ async function relay(owner){
  await until(()=>window.__pgBusy===false,'duplicate ignored');
  assert((await get('trace')).replyRuns.length===1,'no duplicate run');
  await shot('27-receipt');
+ assert((await trace(peer.sid)).filter(e=>e.type==='turn/start').length===1,'other same-text session untouched');
+ checkResult.ambiguous.quotedRuns=1;
 }
 async function verifyReply(owner){
  const list=(await get('trace')).replyRuns;
@@ -419,6 +655,10 @@ async function restart(){
  const s=await state(),owner=mine(s,'PG-251'),other=mine(s,'PG-252'),receiver=assigned(s)?.receiverSessionId;
  assert(owner&&other&&receiver&&new Set([owner,other,receiver]).size===3,'all session bindings survived');
  await verifyReply(owner);
+ const empty=await stats();
+ assert(empty.created===0&&!empty.tabs.length,'restart does not relaunch a tab');
+ const proofs=(await trace(other)).filter(e=>e.nativeProof);
+ assert(proofs.some(e=>e.nativeProof.source==='retained')&&proofs.some(e=>e.nativeProof.source==='fixture-api'),'native evidence survived restart');
  checkResult.owner=await hash(owner);checkResult.receiver=await hash(receiver);checkResult.other=await hash(other);
  assert(row(s,'PG-251').stories.length===4&&s.studio.projects['PG-251'].versions.length===2,'handoff survived');
  const first=await trace(owner),before=await trace(receiver);
@@ -561,6 +801,7 @@ try{
    await handoff(sid);
    await relay(sid);
    await tools();
+   await nativeSuite();
    checkResult.restart=true;
  }
  if(!window.__pgRecovery||checkResult.reopened)await until(()=>window.__pgBusy===false,'no pending activity');

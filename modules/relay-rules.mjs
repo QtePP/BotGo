@@ -1,4 +1,6 @@
-import { peer, questions, questionText } from '../runtime/plugins/desk/reply.mjs'
+import {
+  answerText, currentQuestion, matchedAnswer, matchesSession, peer, questions, questionText,
+} from '../runtime/plugins/desk/reply.mjs'
 
 export { questions }
 export const samples = [
@@ -23,14 +25,10 @@ function isRead(relay, id) {
 
 /** Match only the current issue version. A version change requires a fresh preview. */
 export function threadFor(relay, items, id) {
-  const item = items.find(row => row.id === id)
-  const question = questions.find(row => row.id === id)
-  const sent = relay.events.findLast(event =>
-    event.kind === 'question' && event.issue === id && event.version === item?.version &&
-    event.sessionId === (item.sessionId || '') && event.to === peer)
-  const answer = sent && relay.events.find(event => event.route === 'matched' && event.ref === sent.id)
+  const current = currentQuestion(relay.events, items, id)
+  const answer = matchedAnswer(relay, current)
   const receipt = answer && relay.events.find(event => event.kind === 'receipt' && event.ref === answer.id)
-  return { question, item, sent, answer, receipt, read: !!answer && isRead(relay, answer.id) }
+  return { ...current, answer, receipt, read: !!answer && isRead(relay, answer.id) }
 }
 
 export function inboxFor(relay) {
@@ -39,12 +37,14 @@ export function inboxFor(relay) {
 
 export function getRelaySummary(state) {
   const relay = state.relay
-  if (!relay) return { pending: 0, resolved: 0, latest: '' }
+  if (!relay || (!relay.backlog.length && relay.events.every(e => e.kind === 'cancel-preview'))) {
+    return { pending: 0, resolved: 0, latest: '' }
+  }
   const threads = questions.map(q => threadFor(relay, state.items, q.id))
   const pending = inboxFor(relay).length + threads.filter(t =>
-    t.item && (!t.sent || (t.answer && !t.read))).length
+    !t.inactive && !t.closed && (!t.sent || (t.answer && !t.read))).length
   const resolved = threads.filter(t => t.answer).length
-  const latest = relay.events.findLast(event => event.route === 'matched' || event.route === 'inbox')
+  const latest = relay.events.findLast(event => threads.some(t => t.answer === event) || event.route === 'inbox')
   return { pending, resolved, latest: latest?.detail || (relay.backlog.length ? '离线消息待补读' : '') }
 }
 
@@ -56,13 +56,13 @@ function nextId(relay) {
 }
 
 /** Freeze the full recipient, reference and wording before asking the user to confirm. */
-export function previewFor(relay, items, id) {
-  const { question, item, sent, answer, receipt } = threadFor(relay, items, id)
-  if (!question || !item?.version || relay.offline) return null
+export function previewFor(relay, items, id, wording = 'specific') {
+  const { question, item, sent, answer, receipt, closed, inactive } = threadFor(relay, items, id)
+  if (!question || !item?.version || relay.offline || closed || inactive || !['specific', 'same'].includes(wording)) return null
   const common = { id: nextId(relay), issue: id, version: item.version, to: peer, sessionId: item.sessionId || '' }
   if (!sent) {
-    return { ...common, kind: 'question', ref: '',
-      text: questionText(question, item.version) }
+    return { ...common, kind: 'question', ref: '', wording,
+      text: questionText(question, item.version, wording) }
   }
   if (!answer || receipt || relay.manual) return null
   return { ...common, kind: 'receipt', ref: answer.id,
@@ -73,16 +73,16 @@ export function previewFor(relay, items, id) {
 export function makeSample(relay, items, key) {
   if (!samples.some(([value]) => value === key)) return null
   const selected = questions.find(q => q.id === key)
-  const sent = selected ? threadFor(relay, items, key).sent :
+  const sent = key === 'plain' ? undefined : selected ? threadFor(relay, items, key).sent :
     relay.events.findLast(event => event.kind === 'question')
   if (key !== 'plain' && !sent) return null
   const from = key === 'echo' ? 'self' : key === 'stranger' ? 'other' : peer
-  const ref = key === 'plain' ? '' : sent.id
+  const ref = sent?.id || ''
   const version = key === 'stale' ? '旧版 ' + sent.version : ref ? sent.version : ''
   return {
     id: nextId(relay), from, author: key === 'bot' ? 'automatic' : 'human',
-    name: replyBy[from], ref, version, issue: ref ? sent.issue : '',
-    text: selected?.answer || (key === 'bot' ? '自动回复，已收到。' : key === 'echo' ? sent.text : '可以'),
+    name: replyBy[from], ref, version, issue: ref ? sent.issue : '', sessionId: ref ? sent.sessionId : '',
+    text: selected ? answerText(selected, sent.wording) : key === 'bot' ? '自动回复，已收到。' : key === 'echo' ? sent.text : '可以',
   }
 }
 
@@ -99,11 +99,18 @@ function classify(relay, items, message) {
     return hold('引用与原问题不符，已隔离')
   }
   const current = threadFor(relay, items, original.issue)
-  if (current.item && original.sessionId !== (current.item.sessionId || '')) return hold('原会话绑定已变更，已隔离')
+  if (current.inactive || current.closed || relay.events.some(e => e.ref === original.id && (e.kind === 'close' || e.kind === 'reset'))) {
+    return hold('原问题已关闭，已隔离，不会转给其他会话')
+  }
+  if (!matchesSession(original, message) || original.sessionId !== (current.item.sessionId || '') ||
+      (original.sessionId && items.some(item => item !== current.item && item.sessionId === original.sessionId))) {
+    return hold('原会话绑定不符，已隔离')
+  }
   if (original.version !== message.version || current.sent?.id !== original.id) {
     return hold('版本已过期，已隔离')
   }
   if (current.answer) return inbox('同一问题有后续回复，待本人核对')
+  if (message.text !== answerText(current.question, original.wording)) return inbox('回复内容待本人核对')
   return { route: 'matched', detail: original.issue + ' 已收到结论，待人工续接' }
 }
 
@@ -132,13 +139,28 @@ export function stepRelay(relay, items, action, at) {
     relay: append({ ...relay, ...change }, event, at), notice: event.detail,
   })
   switch (action.type) {
+    case 'cancel':
     case 'confirm': {
-      const draft = previewFor(relay, items, action.preview?.issue)
-      if (!draft || Object.keys(draft).some(key => draft[key] !== action.preview[key])) {
+      const draft = previewFor(relay, items, action.preview?.issue, action.preview?.wording)
+      if (!draft || (action.id && action.id !== draft.issue) || Object.keys(draft).some(key => draft[key] !== action.preview[key])) {
         return { relay, notice: '预览已失效，请重新预览' }
+      }
+      if (action.type === 'cancel') {
+        return record({}, { kind: 'cancel-preview', id: draft.id, issue: draft.issue, detail: '本人取消预览，未发送' })
       }
       const detail = draft.issue + (draft.kind === 'question' ? ' 已模拟发问，等林然回复' : ' 已模拟发送回执')
       return record({}, { ...draft, detail })
+    }
+    case 'close':
+    case 'reset': {
+      const { sent, closed, inactive } = threadFor(relay, items, action.id)
+      if (!sent || sent.id !== action.ref || inactive || closed !== (action.type === 'reset')) {
+        return { relay, notice: '原问题已变更，请核对问题编号' }
+      }
+      return record({}, {
+        kind: action.type, ref: sent.id, issue: sent.issue, version: sent.version, sessionId: sent.sessionId,
+        detail: closed ? '此题已重置，重新发问将使用新编号' : '此题已关闭，原引用不再有效',
+      })
     }
     case 'simulate': {
       const message = makeSample(relay, items, action.key)

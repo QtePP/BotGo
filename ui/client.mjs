@@ -3,6 +3,8 @@ import { replyDraft,matchesReply } from '../runtime/plugins/desk/reply.mjs';
 import { icon,esc,drawPath } from './icons.mjs';
 import { showPage, showRun, renderRefresh } from './views.mjs';
 import style from './base.css';
+import { createNativePortals } from '../modules/native-portal.mjs';
+import nativeStyle from '../modules/native-portal.css';
 import portals from '../modules/portals.css';
 import cases from '../modules/cases.css';
 import ops from '../modules/ops.css';
@@ -15,7 +17,7 @@ import team from '../modules/team.css';
 import designer from '../modules/designer.css';
 import transfer from '../modules/transfer.css';
 
-const css=style+'\n'+[portals,cases,ops,studio,relay,workspace,monitor,devices,team,designer,transfer].join('\n');
+const css=style+'\n'+[portals,nativeStyle,cases,ops,studio,relay,workspace,monitor,devices,team,designer,transfer].join('\n');
 const local=async(path,body)=>{
   const response=await fetch('/api/paymentgo/'+path,{credentials:'same-origin',cache:'no-store',
     method:body?'POST':'GET',headers:{'X-Pg-Local':'1',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
@@ -25,8 +27,9 @@ const local=async(path,body)=>{
 };
 
 function makeDesk(ctx){
-  let mounted=null,active='',ready=false,loadErr='',rev=0,saveError='',queue=Promise.resolve(true),liveOk=false;
+  let mounted=null,panelVersion=0,active='',ready=false,loadErr='',rev=0,saveError='',queue=Promise.resolve(true),liveOk=false;
   let trace=[],replyRuns=[],overview=null,approvals=[],updatedAt=0,lastHit=0,toastTimer,disposed=false,pending=0,opening=false,inFlight=false;
+  const nativePortals=createNativePortals(window.chrome?.webview);
   const state=seed(),ui={filter:{},view:'stage',issue:null,layer:null};
   const get=(id)=>state.items.find(r=>r.id===id);
   const query=(sel)=>mounted?.querySelector(sel);
@@ -90,6 +93,8 @@ function makeDesk(ctx){
   }
   function render(){
     if(!mounted||disposed)return;
+    panelVersion++;
+    nativePortals.unmount();
     if(!ready){
       mounted.innerHTML=loadErr?'<div class="pg-empty"><strong>'+esc(loadErr)+'</strong><button class="pg-btn" data-again>重新加载</button></div>':'<div class="pg-loading" aria-label="读取本机工作台"></div>';
       const again=query('[data-again]');if(again)again.onclick=()=>load();
@@ -169,8 +174,11 @@ function makeDesk(ctx){
     if(!await save())throw Error('绑定未保存，请检查本机状态');
     return sid;
   }
-  async function start(id,text,assignment,resume){
+  async function start(id,text,assignment,resume,pin){
     if(opening||disposed||!ready)return;
+    const origin=mounted,version=panelVersion,editor=ui.agent;
+    const submittedChoice=editor?.id,submittedText=editor?.draft;
+    const current=()=>!disposed&&origin===mounted&&origin?.isConnected&&version===panelVersion;
     opening=true;updateBusy();const main=query('[data-pg-action="submit"]');if(main)main.disabled=true;
     try{
       const confirmTarget=()=>{
@@ -182,11 +190,19 @@ function makeDesk(ctx){
         }
       };
       confirmTarget();
+      const validPin=async()=>!resume&&!assignment&&text==='读取原生门户 '+id&&await nativePortals.matches(pin,id)&&
+        pin===ui.agent?.pin&&!disposed&&id===ui.agent?.id;
+      const expired='原标签已关闭或页面已变更。请取消此草稿，在目标页重新发起核对。';
+      if(pin&&!await validPin()){toast(expired);return}
       const sid=await ensure(id,assignment,resume?.sessionId);
       if(text){
         const outcome=await ctx.sessions.using(sid,{source:'paymentgo',facets:{conversation:true}},async ref=>{
           const b=await ref.ready;
           let requestId;
+          if(pin){
+            if(!await validPin()||get(id)?.sessionId!==sid)return {expired:true};
+            requestId='pgview-'+pin.instanceId+'-'+crypto.randomUUID().replaceAll('-','').slice(0,16);
+          }
           if(resume){
             confirmTarget();
             if(sid!==resume.sessionId||ctx.sessions.list.getSnapshot().byId[sid]?.running!==false)throw Error('原会话不空闲，请稍后核对');
@@ -196,10 +212,14 @@ function makeDesk(ctx){
           }
           return await b.session.prompt([{type:'text',text}],'queue',undefined,requestId);
         });
+        if(outcome?.expired){toast(expired);return}
         if(!outcome?.ok||outcome?.value?.accepted!==true)throw Error('发送状态未确认，请到原会话核对，勿重复发送');
-        // The receiver role belongs only to the accepted handoff the user just sent.
+        // A reply may arrive after a new draft or another main panel has taken focus.
+        if(editor!==ui.agent||editor?.id!==submittedChoice||editor?.draft!==submittedText)return;
         ui.agent={id:'',draft:''};
+        if(!current()&&active==='agent'&&!ui.issue&&!ui.layer)render();
       }
+      if(!current())return;
       ui.issue=null;ui.layer=null;
       ctx.uiWorkspace.openSession(sid);
     }catch(e){
@@ -207,8 +227,8 @@ function makeDesk(ctx){
       console.warn('PGTEST session open',e.name,String(e.message).slice(0,105))
     }finally{opening=false;updateBusy();if(main)main.disabled=false;void refresh()}
   }
-  function chat(id,prompt='',resume){
-    if(prompt){go('agent',{id:id||'',draft:prompt,resume});return}
+  function chat(id,prompt='',resume,pin){
+    if(prompt){go('agent',{id:id||'',draft:prompt,resume,pin});return}
     return start(id||'','');
   }
   function openDsh(sid){
@@ -216,9 +236,10 @@ function makeDesk(ctx){
     if(sid){toast('原会话已不可用');return}
     ctx.layout.selectPanel(null);
   }
-  const api={state,ui,save,render,go,issue,chat,openDsh,toast,get,live,icon,esc,start,refresh,connectors:()=>local('connectors'),
+  const api={state,ui,nativePortals,save,render,go,issue,chat,openDsh,toast,get,live,icon,esc,start,refresh,connectors:()=>local('connectors'),
     renderLive:(target,item)=>showRun(target,api,item), getTrace:id=>local('trace?session='+encodeURIComponent(id))};
   const mount=(el,key)=>{
+    nativePortals.unmount();
     mounted=el;active=key;ui.issue=null;ui.layer=null;
     el.dataset.pgApp=key;document.title=pages[key]+' · PaymentGo';
     render();void refresh();
@@ -234,12 +255,12 @@ function makeDesk(ctx){
       }
     };
     document.addEventListener('keydown',onKey,false);
-    return ()=>{document.removeEventListener('keydown',onKey);if(mounted===el){mounted=null;active='';clearTimeout(toastTimer)}};
+    return ()=>{document.removeEventListener('keydown',onKey);if(mounted===el){nativePortals.unmount();mounted=null;active='';clearTimeout(toastTimer)}};
   };
   const unsub=ctx.sessions.list.subscribe(()=>{updateBusy();if(mounted&&ready)renderRefresh(mounted,api)});
   const poll=setInterval(()=>{if(mounted&&!document.hidden)void refresh()},2900);
   void load();
-  return {mount,stop(){disposed=true;unsub();clearInterval(poll);clearTimeout(toastTimer);delete window.__pgBusy}};
+  return {mount,stop(){disposed=true;nativePortals.stop();unsub();clearInterval(poll);clearTimeout(toastTimer);delete window.__pgBusy}};
 }
 
 window.__ModuleLoader__.load({

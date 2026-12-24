@@ -1,5 +1,5 @@
 (() => {
-  // paymentgo/ui/data.mjs
+  // ui/data.mjs
   var pages = { agent: "SuperAgent", overview: "交付概览", todos: "我的待办", portals: "快捷入口", studio: "原型工坊", cases: "案例回流", ops: "运行中心" };
   var stages = { discover: "澄清与原型", design: "方案设计", build: "开发实现", verify: "测试验证", release: "交付回看" };
   var stageKeys = Object.keys(stages);
@@ -107,7 +107,7 @@
     return state.items.filter((r) => (!filter.business || filter.business === r.business) && (!filter.version || filter.version === r.version) && (!filter.focus || r.health === "attention") && (!search2 || [r.id, r.title, r.next, r.owner, r.business, r.source].some((x) => String(x).toLocaleLowerCase().includes(search2))));
   }
 
-  // paymentgo/runtime/plugins/desk/reply.mjs
+  // runtime/plugins/desk/reply.mjs
   var questions = [
     {
       id: "PG-251",
@@ -123,43 +123,65 @@
     }
   ];
   var peer = "demo-product-lin";
-  function questionText(question, version) {
-    return "林然你好，想确认一下 " + question.id + "（" + version + "）的口径。" + question.ask;
+  var sharedQuestion = "林然你好，这个需求的卡片曝光规则按原方案执行，可以吗？";
+  function questionText(question, version2, wording) {
+    if (wording === "same") return sharedQuestion;
+    return "林然你好，想确认一下 " + question.id + "（" + version2 + "）的口径。" + question.ask;
+  }
+  function answerText(question, wording) {
+    return wording === "same" ? "可以" : question.answer;
   }
   function unique(rows) {
     return rows.length === 1 ? rows[0] : void 0;
   }
   var format = /^WL-[0-9]{3,12}$/;
-  function replyDraft(state, issueId) {
+  function currentQuestion(events, items, issueId) {
+    const item2 = unique(items.filter((i) => i?.id === issueId));
     const question = questions.find((q) => q.id === issueId);
+    const inactive = !item2 || item2.health === "done" || ["closed", "cancelled", "canceled"].includes(item2.status);
+    const info3 = { item: item2, question, inactive };
+    const sent = events.findLast((e) => e.kind === "question" && e.issue === issueId);
+    if (!question || !item2 || !sent || sent.version !== item2.version || sent.sessionId !== (item2.sessionId || "") || sent.to !== peer || sent.ref !== "" || typeof sent.id !== "string" || !format.test(sent.id) || ![void 0, "specific", "same"].includes(sent.wording) || sent.text !== questionText(question, item2.version, sent.wording) || events.some((e) => e.kind === "reset" && e.ref === sent.id)) return info3;
+    const closed = inactive || events.some((e) => e.kind === "close" && e.ref === sent.id);
+    return { ...info3, sent, closed };
+  }
+  function matchesSession(sent, answer) {
+    return answer.sessionId === sent.sessionId || sent.wording === void 0 && !Object.hasOwn(answer, "sessionId");
+  }
+  function matchedAnswer(relay, { sent, closed, question }) {
+    if (!sent || closed) return;
+    const { events } = relay;
+    const answer = unique(events.filter((e) => e.route === "matched" && e.ref === sent.id));
+    if (!answer || answer.kind !== "incoming" || events.indexOf(answer) <= events.indexOf(sent) || answer.from !== peer || answer.author !== "human" || answer.issue !== sent.issue || answer.version !== sent.version || !matchesSession(sent, answer) || answer.text !== answerText(question, sent.wording) || typeof answer.id !== "string" || !format.test(answer.id)) return;
+    const occurrences = events.filter((e) => e.id === sent.id || e.id === answer.id);
+    if (occurrences.length !== 2 || sent.id === answer.id || relay.backlog?.some((e) => e.id === sent.id || e.id === answer.id)) return;
+    return answer;
+  }
+  function replyDraft(state, issueId) {
     const items = state?.items;
     const events = state?.relay?.events;
-    if (!question || !Array.isArray(items) || !Array.isArray(events)) return;
-    const item2 = unique(items.filter((i) => i?.id === issueId));
-    const sessionId = item2?.sessionId;
-    const version = item2?.version;
-    if (typeof sessionId !== "string" || !sessionId || sessionId.length > 180 || sessionId.trim() !== sessionId || typeof version !== "string" || !/^v[0-9]+(?:\.[0-9]+){0,3}$/.test(version) || version.length > 32 || items.some((i) => i !== item2 && i?.sessionId === sessionId) || state.personal === sessionId || state.studio?.cards?.some((c) => c.receiverSessionId === sessionId)) return;
-    const qi = events.findLastIndex((e) => e.kind === "question" && e.issue === issueId && e.version === version && e.sessionId === sessionId);
-    const sent = events[qi];
-    if (!sent || sent.to !== peer || sent.text !== questionText(question, version) || typeof sent.id !== "string" || !format.test(sent.id) || sent.ref !== "") return;
-    const answer = unique(events.filter((e) => e.route === "matched" && e.ref === sent.id));
-    if (!answer || answer.kind !== "incoming" || events.indexOf(answer) <= qi || answer.from !== peer || answer.author !== "human" || answer.issue !== issueId || answer.version !== version || answer.text !== question.answer || typeof answer.id !== "string" || !format.test(answer.id)) return;
-    const occurrences = events.filter((e) => e.id === sent.id || e.id === answer.id);
-    if (occurrences.length !== 2 || sent.id === answer.id || state.relay.backlog?.some((e) => e.id === sent.id || e.id === answer.id)) return;
-    const resume = { source: peer, messageId: answer.id, questionId: sent.id, issueId, version, sessionId };
+    if (!Array.isArray(items) || !Array.isArray(events)) return;
+    const current = currentQuestion(events, items, issueId);
+    const answer = matchedAnswer(state.relay, current);
+    if (!answer) return;
+    const { item: item2, question, sent } = current;
+    const { sessionId, version: version2 } = item2;
+    if (typeof sessionId !== "string" || !sessionId || sessionId.length > 180 || sessionId.trim() !== sessionId || typeof version2 !== "string" || !/^v[0-9]+(?:\.[0-9]+){0,3}$/.test(version2) || version2.length > 32 || items.some((i) => i !== item2 && i?.sessionId === sessionId) || state.personal === sessionId || state.studio?.cards?.some((c) => c.receiverSessionId === sessionId)) return;
+    const resume = { source: peer, messageId: answer.id, questionId: sent.id, issueId, version: version2, sessionId };
     const text = [
       "以下是离线演练的合成材料，待本人核对。请仅整理影响，不执行审批或发送消息。",
-      issueId + "（" + version + "）" + question.subject,
-      "问题：" + question.ask,
-      "林然的模拟回复（引用 " + sent.id + "，消息 " + answer.id + "）：" + question.answer
+      issueId + "（" + version2 + "）" + question.subject,
+      "问题：" + (sent.wording === "same" ? sharedQuestion : question.ask),
+      "林然的模拟回复（引用 " + sent.id + "，消息 " + answer.id + "）：" + answerText(question, sent.wording)
     ].join("\n");
     return { resume, text };
   }
+  var resumeFields = ["source", "messageId", "questionId", "issueId", "version", "sessionId"];
   function matchesReply(resume, row) {
-    return !!resume && !!row && Object.entries(resume).every(([key2, value]) => row[key2] === value);
+    return resume?.source === peer && !!row && Object.keys(resume).length === resumeFields.length && resumeFields.every((key2) => typeof resume[key2] === "string" && !!resume[key2] && row[key2] === resume[key2]);
   }
 
-  // paymentgo/ui/icons.mjs
+  // ui/icons.mjs
   var paths = {
     brand: "M4 19V5h10a5 5 0 0 1 0 10H9V9h5M14 19h5",
     home: "M3 10 12 3l9 7v10H3z M9 20v-6h6v6",
@@ -224,7 +246,7 @@
     return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
 
-  // paymentgo/modules/workspace.mjs
+  // modules/workspace.mjs
   var resourceGroups = [
     ["知识库", "book", "knowledge", [["cases", "已复核案例"], ["owl", "OWL 本体"]]],
     ["代码库", "code", "repos", [["arkts", "端侧 · ArkTS"], ["java", "云端 · Java"]]]
@@ -727,7 +749,65 @@
     };
   }
 
-  // paymentgo/modules/cases.mjs
+  // modules/experience.mjs
+  var inspection = Object.freeze({
+    leaf: "hop.ai-card.inspect",
+    grade: "L2",
+    method: "核对 AI 卡片与落地页的游戏编号。"
+  });
+  var counterexample = Object.freeze({
+    path: "按首屏固定坐标识别卡片，合成回放中误选了相邻游戏。",
+    trigger: "推荐列表刷新后，卡片顺序变化。",
+    alternative: "重新按游戏编号定位卡片，再核对落地页编号。"
+  });
+  var axes = Object.freeze([
+    Object.freeze({ key: "tool", label: "Tool", min: "1.9.0", max: "1.10.0", outside: "1.11.0" }),
+    Object.freeze({ key: "os", label: "OS", min: "5.0.0", max: "5.1.0", outside: "4.9.0" }),
+    Object.freeze({ key: "hop", label: "HOP", min: "2.3.0", max: "2.4.0", outside: "2.5.0" })
+  ]);
+  var observations = [
+    { tool: "1.9.0", os: "5.0.0", hop: "2.3.0", proof: "SIM-CARD-01" },
+    { tool: "1.10.0", os: "5.1.0", hop: "2.4.0", proof: "SIM-CARD-02" }
+  ];
+  function version(value) {
+    if (typeof value !== "string" || !/^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/.test(value)) return null;
+    return value.split(".").reduce((n, component) => n * 1e4 + Number(component), 0);
+  }
+  function observed(selection2) {
+    if (!selection2 || Object.getPrototypeOf(selection2) !== Object.prototype || Reflect.ownKeys(selection2).length !== axes.length) return { reason: "版本字段不完整或含额外字段" };
+    const values = {};
+    for (const { key: key2, label, min, max } of axes) {
+      const value = Object.getOwnPropertyDescriptor(selection2, key2)?.value;
+      const current = version(value);
+      if (current === null) return { reason: label + " 版本未知" };
+      if (current < version(min) || current > version(max)) return { reason: label + " 超出范围" };
+      values[key2] = value;
+    }
+    return observations.find((row) => axes.every(({ key: key2 }) => row[key2] === values[key2])) ?? { reason: "各轴在范围内，组合未验证" };
+  }
+  function reviewExperience(selection2) {
+    const { tool: tool2, os, hop, proof, reason } = observed(selection2);
+    if (!proof) return { grade: inspection.grade, reason, summary: null };
+    const summary = JSON.stringify({
+      schema: 1,
+      leaf: inspection.leaf,
+      tool: tool2,
+      os,
+      hop,
+      outcome: "same-game-id",
+      proof
+    });
+    return { grade: inspection.grade, proof, summary };
+  }
+  var accepted = /* @__PURE__ */ new Map([
+    ["SIM-CARD-01", '{"schema":1,"leaf":"hop.ai-card.inspect","tool":"1.9.0","os":"5.0.0","hop":"2.3.0","outcome":"same-game-id","proof":"SIM-CARD-01"}'],
+    ["SIM-CARD-02", '{"schema":1,"leaf":"hop.ai-card.inspect","tool":"1.10.0","os":"5.1.0","hop":"2.4.0","outcome":"same-game-id","proof":"SIM-CARD-02"}']
+  ]);
+  function acceptsSummary(message, selection2) {
+    return typeof message === "string" && accepted.get(observed(selection2).proof) === message;
+  }
+
+  // modules/cases.mjs
   var samples2 = [
     {
       id: "CASE-251",
@@ -792,13 +872,13 @@
   var lines = (text) => text.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
   var versions = (state) => [...samples2, ...state?.cases?.versions ?? []];
   var latest = (state) => [...new Map(versions(state).map((row) => [row.id, row])).values()];
-  var getCase = (state, id, version) => versions(state).findLast((row) => row.id === id && (!version || row.version === version));
+  var getCase = (state, id, version2) => versions(state).findLast((row) => row.id === id && (!version2 || row.version === version2));
   var historicalRun = (row) => row.runId || row.previousRun || "";
   var itemFor = (state, id) => state.items.find((item2) => item2.id === id);
   var ref = (row) => row.id + " · v" + row.version;
   var versionRef = (row) => ({ id: row.id, version: row.version });
   function listCases(state) {
-    return latest(state).map(({ id, title, method, issueId, version, runId }) => ({ id, title, method, issueId, version, runId }));
+    return latest(state).map(({ id, title, method, issueId, version: version2, runId }) => ({ id, title, method, issueId, version: version2, runId }));
   }
   function mentions(query, value) {
     const id = normalize(value);
@@ -891,6 +971,38 @@
     const attributes = `name="${field}" class="pg-input" placeholder="${ctx.esc(hint)}" maxlength="${multiline ? 800 : 120}" ${required2 ? "required" : ""}`;
     return `<label class="cse-field"><span>${ctx.esc(label)}</span>${multiline ? `<textarea ${attributes} rows="3">${ctx.esc(value)}</textarea>` : `<input ${attributes} value="${ctx.esc(value)}">`}</label>`;
   }
+  function reviewResult(ctx, selection2, extra = false) {
+    const { grade, proof, reason, summary } = reviewExperience(selection2);
+    if (!summary) return `<strong class="cse-warn">仅暂停本次复用 · ${ctx.esc(reason)}</strong>
+    <p>知识等级 ${grade} 保留，可人工查阅。补齐该组合的证据后再复核。</p>`;
+    const packet = extra ? JSON.stringify({ ...JSON.parse(summary), rawLog: "" }) : summary;
+    const accepted2 = acceptsSummary(packet, selection2);
+    return `<strong>合成组合匹配 · ${proof}</strong>
+    <p class="${accepted2 ? "" : "cse-warn"}">${accepted2 ? "本地接收端复核通过" : "本地接收端拒绝摘要"}</p>
+    <code>${ctx.esc(packet)}</code>`;
+  }
+  function experiencePanel(ctx, row) {
+    if (row?.id !== "CASE-251" || row.version !== 2 || !samples2.includes(row)) return "";
+    const initial = Object.fromEntries(axes.map(({ key: key2, min }) => [key2, min]));
+    return `<details class="cse-inset cse-review" data-cse-review>
+    <summary>AI 卡片 · 版本复核演练</summary>
+    <p class="pg-sub">仅合成样例，真机未实测。全程离线，不上传，不参与自动推荐。</p>
+    <p><span class="cse-id">${inspection.leaf}</span> · 知识等级 ${inspection.grade} · ${inspection.method}</p>
+    <div class="cse-axes">${axes.map(({ key: key2, label, min, max, outside }) => `<label class="cse-field">
+      <span>${label} · ${min} – ${max}</span>
+      <select class="pg-input" data-cse-select="review" data-cse-axis="${key2}">
+        ${[min, max, outside, ""].map((value) => `<option value="${value}">${value || "未知"}</option>`).join("")}
+      </select></label>`).join("")}</div>
+    <div class="pg-sub">三项都选下限或都选上限，有合成记录。只切换一项可查看未验证组合。</div>
+    <div data-cse-verdict role="status">${reviewResult(ctx, initial)}</div>
+    <label class="cse-check"><input type="checkbox" data-cse-select="review" data-cse-extra>模拟向白名单摘要加原日志字段（空值）</label>
+    <details><summary>反例 · 仅供人工查阅</summary>
+      ${info(ctx, "已证伪路径", counterexample.path, "cse-warn")}
+      ${info(ctx, "触发条件", counterexample.trigger)}
+      ${info(ctx, "可行替代", counterexample.alternative)}
+    </details>
+  </details>`;
+  }
   function caseDetails(ctx, row) {
     const { state, ui: { cases: ui }, esc: e } = ctx;
     const history3 = versions(state).filter((entry2) => entry2.id === row.id).reverse();
@@ -917,6 +1029,7 @@
     <div class="cse-notes">${info(ctx, row.runId ? "样例证据" : "复核记录", row.evidence)}${info(ctx, "适用边界", row.scope, "cse-warn")}</div>
     <div class="cse-actions">${button(ctx, "issue", row.issueId, "link", row.issueId)}${sessionButton(ctx, source)}${button(ctx, "tree", "查看专家树", "branch", row.issueId)}${button(ctx, "ontology", "本体关联", "layers", row.id)}</div>
     ${links.length ? `<div class="cse-actions"><span class="pg-sub">从本版创建</span>${links.map((link2) => button(ctx, "issue", link2.issueId, "right", link2.issueId)).join("")}</div>` : ""}
+    ${experiencePanel(ctx, row)}
   </article>`;
   }
   function libraryBody(ctx) {
@@ -997,6 +1110,7 @@
         <span class="pg-sub">缺少结论、证据或下级验收时保留未知。修改分支后，上级需重新验收。</span>
         <div class="cse-actions"><button class="pg-btn primary" data-cse-confirm="summary">${node.parent ? "保存并回传上级" : "保存汇总"}</button></div>
        </form>
+       ${item2.id === "PG-251" && node.id === "N2" && node.kind === "check" && !group.length ? experiencePanel(ctx, row) : ""}
       </article>
     </section><p class="pg-sub cse-footer">这里按 Issue 手动拆分和验收，未调用专家模型或读取 DSH 会话正文。</p>`;
   }
@@ -1277,6 +1391,12 @@
   function change(ctx, target) {
     const { state, ui: { cases: ui } } = ctx;
     switch (target.dataset.cseSelect) {
+      case "review": {
+        const panel2 = target.closest("[data-cse-review]");
+        const selection2 = Object.fromEntries(axes.map(({ key: key2 }) => [key2, panel2.querySelector(`[data-cse-axis="${key2}"]`).value]));
+        panel2.querySelector("[data-cse-verdict]").innerHTML = reviewResult(ctx, selection2, panel2.querySelector("[data-cse-extra]").checked);
+        return;
+      }
       case "version":
         return show(ctx, { version: Number(target.value) });
       case "case":
@@ -1285,8 +1405,8 @@
         return show(ctx, { issueId: target.value, nodeId: "" });
       case "binding": {
         const tree2 = activeTree(state, ui);
-        const [id, version] = target.value.split("@");
-        const row = id && getCase(state, id, Number(version));
+        const [id, version2] = target.value.split("@");
+        const row = id && getCase(state, id, Number(version2));
         invalidate(tree2.nodes, tree2.node);
         tree2.node.binding = row ? versionRef(row) : null;
         return commitNode(ctx, tree2, tree2.node.id);
@@ -1348,7 +1468,7 @@
     };
   }
 
-  // paymentgo/ui/board.mjs
+  // ui/board.mjs
   var count = (n) => '<span class="pg-count">' + n + "</span>";
   var action = (id, label, symbol = "", cls = "", data = "") => `<button type="button" class="pg-btn ${cls}" data-pg-action="${id}" ${data}>${symbol ? icon(symbol, 15) : ""}${esc(label)}</button>`;
   var tool = (id, label, symbol, data = "") => `<button type="button" class="pg-btn quiet pg-ico" data-pg-action="${id}" title="${esc(label)}" aria-label="${esc(label)}" ${data}>${icon(symbol, 17)}</button>`;
@@ -1546,7 +1666,7 @@
     <p><b>实际执行</b>　在对话中输入「读取演练」「写入演练」「上一条是什么」或「长回复」。写入仅限本次进程的内存计数，需要在官方会话批准。</p>
     <p><b>合成业务</b>　需求、私聊、远端 Bot、测试回执和门户均为本机演练，不对外发送、不进行交易，不代表企业验收。</p>
     <p><b>只读插件</b>　侧栏的 HiLog 工作台可打开已获准的本地日志。切换离开该插件后不保留文件内容。</p>
-    <p class="pg-sub">PaymentGo 0.2.0　·　上游 e018ed8b　·　评审版</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
+    <p class="pg-sub">PaymentGo 0.2.1　·　上游 e018ed8b　·　评审版</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
     }
     return `<div class="pg-shade" data-pg-action="dismiss"></div><section role="dialog" aria-label="${title}" class="pg-modal"><div class="pg-row"><h2>${title}</h2><span class="pg-grow"></span>${tool("dismiss", "关闭", "close")}</div>${m}</section>`;
   }
@@ -1592,7 +1712,7 @@
     }
   }
 
-  // paymentgo/modules/relay-rules.mjs
+  // modules/relay-rules.mjs
   var samples3 = [
     ["plain", "“可以” · 无引用"],
     ["PG-251", "引用 PG-251 · 详情返回曝光"],
@@ -1610,23 +1730,23 @@
     return relay.events.some((event) => event.kind === "read" && event.ref === id);
   }
   function threadFor(relay, items, id) {
-    const item2 = items.find((row) => row.id === id);
-    const question = questions.find((row) => row.id === id);
-    const sent = relay.events.findLast((event) => event.kind === "question" && event.issue === id && event.version === item2?.version && event.sessionId === (item2.sessionId || "") && event.to === peer);
-    const answer = sent && relay.events.find((event) => event.route === "matched" && event.ref === sent.id);
+    const current = currentQuestion(relay.events, items, id);
+    const answer = matchedAnswer(relay, current);
     const receipt2 = answer && relay.events.find((event) => event.kind === "receipt" && event.ref === answer.id);
-    return { question, item: item2, sent, answer, receipt: receipt2, read: !!answer && isRead(relay, answer.id) };
+    return { ...current, answer, receipt: receipt2, read: !!answer && isRead(relay, answer.id) };
   }
   function inboxFor(relay) {
     return relay.events.filter((event) => event.route === "inbox" && !isRead(relay, event.id));
   }
   function getRelaySummary(state) {
     const relay = state.relay;
-    if (!relay) return { pending: 0, resolved: 0, latest: "" };
+    if (!relay || !relay.backlog.length && relay.events.every((e) => e.kind === "cancel-preview")) {
+      return { pending: 0, resolved: 0, latest: "" };
+    }
     const threads = questions.map((q) => threadFor(relay, state.items, q.id));
-    const pending = inboxFor(relay).length + threads.filter((t) => t.item && (!t.sent || t.answer && !t.read)).length;
+    const pending = inboxFor(relay).length + threads.filter((t) => !t.inactive && !t.closed && (!t.sent || t.answer && !t.read)).length;
     const resolved = threads.filter((t) => t.answer).length;
-    const latest2 = relay.events.findLast((event) => event.route === "matched" || event.route === "inbox");
+    const latest2 = relay.events.findLast((event) => threads.some((t) => t.answer === event) || event.route === "inbox");
     return { pending, resolved, latest: latest2?.detail || (relay.backlog.length ? "离线消息待补读" : "") };
   }
   function nextId(relay) {
@@ -1637,16 +1757,17 @@
     } while (seen.has(key2));
     return key2;
   }
-  function previewFor(relay, items, id) {
-    const { question, item: item2, sent, answer, receipt: receipt2 } = threadFor(relay, items, id);
-    if (!question || !item2?.version || relay.offline) return null;
+  function previewFor(relay, items, id, wording = "specific") {
+    const { question, item: item2, sent, answer, receipt: receipt2, closed, inactive } = threadFor(relay, items, id);
+    if (!question || !item2?.version || relay.offline || closed || inactive || !["specific", "same"].includes(wording)) return null;
     const common = { id: nextId(relay), issue: id, version: item2.version, to: peer, sessionId: item2.sessionId || "" };
     if (!sent) {
       return {
         ...common,
         kind: "question",
         ref: "",
-        text: questionText(question, item2.version)
+        wording,
+        text: questionText(question, item2.version, wording)
       };
     }
     if (!answer || receipt2 || relay.manual) return null;
@@ -1660,20 +1781,21 @@
   function makeSample(relay, items, key2) {
     if (!samples3.some(([value]) => value === key2)) return null;
     const selected = questions.find((q) => q.id === key2);
-    const sent = selected ? threadFor(relay, items, key2).sent : relay.events.findLast((event) => event.kind === "question");
+    const sent = key2 === "plain" ? void 0 : selected ? threadFor(relay, items, key2).sent : relay.events.findLast((event) => event.kind === "question");
     if (key2 !== "plain" && !sent) return null;
     const from = key2 === "echo" ? "self" : key2 === "stranger" ? "other" : peer;
-    const ref2 = key2 === "plain" ? "" : sent.id;
-    const version = key2 === "stale" ? "旧版 " + sent.version : ref2 ? sent.version : "";
+    const ref2 = sent?.id || "";
+    const version2 = key2 === "stale" ? "旧版 " + sent.version : ref2 ? sent.version : "";
     return {
       id: nextId(relay),
       from,
       author: key2 === "bot" ? "automatic" : "human",
       name: replyBy[from],
       ref: ref2,
-      version,
+      version: version2,
       issue: ref2 ? sent.issue : "",
-      text: selected?.answer || (key2 === "bot" ? "自动回复，已收到。" : key2 === "echo" ? sent.text : "可以")
+      sessionId: ref2 ? sent.sessionId : "",
+      text: selected ? answerText(selected, sent.wording) : key2 === "bot" ? "自动回复，已收到。" : key2 === "echo" ? sent.text : "可以"
     };
   }
   function classify(relay, items, message) {
@@ -1689,11 +1811,17 @@
       return hold("引用与原问题不符，已隔离");
     }
     const current = threadFor(relay, items, original.issue);
-    if (current.item && original.sessionId !== (current.item.sessionId || "")) return hold("原会话绑定已变更，已隔离");
+    if (current.inactive || current.closed || relay.events.some((e) => e.ref === original.id && (e.kind === "close" || e.kind === "reset"))) {
+      return hold("原问题已关闭，已隔离，不会转给其他会话");
+    }
+    if (!matchesSession(original, message) || original.sessionId !== (current.item.sessionId || "") || original.sessionId && items.some((item2) => item2 !== current.item && item2.sessionId === original.sessionId)) {
+      return hold("原会话绑定不符，已隔离");
+    }
     if (original.version !== message.version || current.sent?.id !== original.id) {
       return hold("版本已过期，已隔离");
     }
     if (current.answer) return inbox("同一问题有后续回复，待本人核对");
+    if (message.text !== answerText(current.question, original.wording)) return inbox("回复内容待本人核对");
     return { route: "matched", detail: original.issue + " 已收到结论，待人工续接" };
   }
   function append(relay, event, at) {
@@ -1716,13 +1844,32 @@
       notice: event.detail
     });
     switch (action3.type) {
+      case "cancel":
       case "confirm": {
-        const draft = previewFor(relay, items, action3.preview?.issue);
-        if (!draft || Object.keys(draft).some((key2) => draft[key2] !== action3.preview[key2])) {
+        const draft = previewFor(relay, items, action3.preview?.issue, action3.preview?.wording);
+        if (!draft || action3.id && action3.id !== draft.issue || Object.keys(draft).some((key2) => draft[key2] !== action3.preview[key2])) {
           return { relay, notice: "预览已失效，请重新预览" };
+        }
+        if (action3.type === "cancel") {
+          return record2({}, { kind: "cancel-preview", id: draft.id, issue: draft.issue, detail: "本人取消预览，未发送" });
         }
         const detail2 = draft.issue + (draft.kind === "question" ? " 已模拟发问，等林然回复" : " 已模拟发送回执");
         return record2({}, { ...draft, detail: detail2 });
+      }
+      case "close":
+      case "reset": {
+        const { sent, closed, inactive } = threadFor(relay, items, action3.id);
+        if (!sent || sent.id !== action3.ref || inactive || closed !== (action3.type === "reset")) {
+          return { relay, notice: "原问题已变更，请核对问题编号" };
+        }
+        return record2({}, {
+          kind: action3.type,
+          ref: sent.id,
+          issue: sent.issue,
+          version: sent.version,
+          sessionId: sent.sessionId,
+          detail: closed ? "此题已重置，重新发问将使用新编号" : "此题已关闭，原引用不再有效"
+        });
       }
       case "simulate": {
         const message = makeSample(relay, items, action3.key);
@@ -1764,7 +1911,7 @@
     }
   }
 
-  // paymentgo/modules/relay.mjs
+  // modules/relay.mjs
   function historyOf(ctx, id) {
     const draft = replyDraft(ctx.state, id);
     const runs = ctx.live?.().replyRuns ?? [];
@@ -1774,14 +1921,14 @@
     const { esc: esc2, icon: icon2 } = ctx;
     const { draft, run } = historyOf(ctx, id);
     if (!draft) return "<small>发问时没有唯一会话，或关联已失效。结论只保留在本机。</small>";
-    if (!run) return `<button type="button" class="pg-btn primary" data-rly="continue" data-id="${esc2(id)}">
+    if (!run) return `<button type="button" class="pg-btn primary" data-rly="continue" data-id="${esc2(id)}" data-ref="${esc2(draft.resume.questionId)}">
     ${icon2("chat", 15)}在原会话继续</button>
     <small>只打开已绑定的 DSH 草稿，需本人确认发送。</small>`;
     const complete = run.status === "completed" && run.runReceiptId;
     const status5 = complete ? "本机 DSH 已完成此回合" : run.status === "running" ? "DSH 正在执行" : run.status === "reserved" ? "等待 DSH 记录本次输入" : "未能核实执行结果";
     return `<div data-rly-run="${esc2(run.status)}">
     <b>${esc2(status5)}</b>
-    <button type="button" class="pg-btn quiet" data-rly="open-run" data-id="${esc2(id)}">${icon2("chat", 15)}查看原会话</button>
+    <button type="button" class="pg-btn quiet" data-rly="open-run" data-id="${esc2(id)}" data-ref="${esc2(run.questionId)}">${icon2("chat", 15)}查看原会话</button>
     <small>${complete ? "本地回执 " + esc2(run.runReceiptId.slice(0, 17)) + "… · 仅证实该会话回合结束" : "请核对原会话，不会再次提交。"}</small>
     <details><summary>消息与回合凭据</summary>
       <small>原问题 ${esc2(run.questionId)} · 回复 ${esc2(run.messageId)} · ${esc2(run.issueId)} ${esc2(run.version)}</small>
@@ -1812,27 +1959,28 @@
     const inbox = inboxFor(relay);
     const sample2 = makeSample(relay, items, ui.sample);
     const canReplay = relay.backlog.length || relay.events.some((event) => event.kind === "incoming");
-    function button3(action3, label, { id = "", glyph = "", style = "", disabled = false } = {}) {
+    function button3(action3, label, { id = "", ref: ref2 = "", glyph = "", style = "", disabled = false } = {}) {
       return `<button type="button" class="pg-btn ${style}" data-rly="${action3}" data-id="${esc2(id)}"
-      ${disabled ? "disabled" : ""}>${glyph ? icon2(glyph, 15) : ""}${esc2(label)}</button>`;
+      ${ref2 ? `data-ref="${esc2(ref2)}"` : ""} ${disabled ? "disabled" : ""}>${glyph ? icon2(glyph, 15) : ""}${esc2(label)}</button>`;
     }
     function preview2(draft) {
       return `<div class="rly-preview" role="group" aria-label="本人预览">
       <strong>我 → 林然（产品）</strong><span>团队普通私聊 · 仅本机演练</span>
+      <small>${esc2(draft.issue)} ${esc2(draft.version)} · 会话 ${esc2(draft.sessionId || "未绑定，仅保留本机结论")}</small>
       ${draft.ref ? `<small>引用林然的回复 ${esc2(draft.ref)}</small>` : ""}
       <p>${esc2(draft.text)}</p>
       <div class="rly-line rly-end">
-        ${button3("cancel", "取消", { id: draft.issue, style: "quiet" })}
-        ${button3("confirm", "本人确认，模拟发送", { id: draft.issue, glyph: "send", style: "primary" })}
+        ${button3("cancel", "取消", { id: draft.issue, ref: draft.id, style: "quiet" })}
+        ${button3("confirm", "本人确认，模拟发送", { id: draft.issue, ref: draft.id, glyph: "send", style: "primary" })}
       </div>
     </div>`;
     }
     function thread({ id, subject, ask }) {
-      const { item: item2, sent, answer, receipt: receipt2, read } = threadFor(relay, items, id);
+      const { item: item2, sent, answer, receipt: receipt2, read, closed, inactive } = threadFor(relay, items, id);
       if (!item2) return "";
-      const draft = previewFor(relay, items, id);
-      const showPreview = ui.preview?.issue === id && draft && ui.preview.id === draft.id;
-      const badge = answer ? badgeFor(historyOf(ctx, id).run) : sent ? "等林然回复" : "待本人确认";
+      const draft = previewFor(relay, items, id, ui.preview?.issue === id ? ui.preview.wording : void 0);
+      const showPreview = draft && ui.preview && Object.keys(draft).every((key2) => ui.preview[key2] === draft[key2]);
+      const badge = inactive ? "需求已结束" : closed ? "问题已关闭" : answer ? badgeFor(historyOf(ctx, id).run) : sent ? "等林然回复" : "待本人确认";
       const bound = item2.sessionId?.trim();
       const session = bound ? `<code title="${esc2(bound)}">${esc2(bound)}</code>` : "待绑定";
       return `<article class="rly-thread" data-rly-thread="${esc2(id)}">
@@ -1841,7 +1989,7 @@
         <strong>${esc2(subject)}</strong><span class="rly-muted">${esc2(item2.version)}</span>
         <span class="rly-status ${answer ? "rly-received" : ""}">${badge}</span>
       </div>
-      <p>${esc2(ask)}</p>
+      <p>${esc2(sent?.wording === "same" ? sent.text : ask)}</p>
       ${sent ? `<div class="rly-ref">${icon2("link", 13)} 林然 · 已模拟发问 ${esc2(sent.id)}</div>` : ""}
       ${answer ? `<div class="rly-conclusion">
         <div class="rly-line"><strong>林然的结论</strong><small>引用 ${esc2(answer.ref)} → ${esc2(id)}</small></div>
@@ -1853,20 +2001,28 @@
       </div>` : ""}
       <div class="rly-line rly-footer">
         <span class="rly-session">${icon2("chat", 14)} 原会话 ${session}</span>
+        ${sent && !inactive ? button3(
+        closed ? "reset" : "close",
+        closed ? "重置此题" : "关闭问题",
+        { id, ref: sent.id, style: "quiet" }
+      ) : ""}
+        ${draft && !sent && !showPreview ? button3("preview-same", "预览同文提问", { id, style: "quiet" }) : ""}
         ${receipt2 ? "<small>已模拟回执</small>" : answer && relay.manual ? "<small>本人已接管，暂停拟稿</small>" : relay.offline && (!sent || answer) ? "<small>离线中，暂停发送</small>" : draft && !showPreview ? button3(
         "preview",
         answer ? "预览回执" : "预览私聊",
         { id, glyph: "send", style: answer ? "quiet" : "" }
       ) : ""}
       </div>
+      ${closed ? "<small>原引用已停用。迟来的回复只保留在处理记录中。</small>" : ""}
       ${showPreview ? preview2(ui.preview) : ""}
     </article>`;
     }
     function simulation() {
       const options2 = samples3.map(([key2, label]) => {
         const disabled = !makeSample(relay, items, key2);
+        const closed = questions.some((q) => q.id === key2) && threadFor(relay, items, key2).closed;
         return `<option value="${esc2(key2)}" ${ui.sample === key2 ? "selected" : ""} ${disabled ? "disabled" : ""}>
-        ${esc2(label)}${disabled ? "（待发问）" : ""}</option>`;
+        ${esc2(label)}${disabled ? "（待发问）" : closed ? "（已关闭）" : ""}</option>`;
       }).join("");
       const sender = sample2?.author === "automatic" ? "林然的助手" : sample2?.name;
       return `<section class="pg-card rly-side">
@@ -1928,6 +2084,7 @@
     <div class="rly-grid">
       <section class="pg-card rly-threads">
         <div class="rly-line rly-heading"><h3>我与林然的私聊</h3><span class="rly-muted">产品 · 同一位联系人</span></div>
+        <small>先在 SuperAgent 分别绑定两条需求，再逐条确认同文提问。关闭问题后仍可模拟迟到回复。</small>
         ${questions.map(thread).join("")}
       </section>
       ${simulation()}
@@ -1947,57 +2104,61 @@
       target?.focus();
       ui.focus = null;
     }
+    const attached = () => root.isConnected !== false && host.querySelector(".rly-root") === root;
     root.onchange = (event) => {
-      if (event.target.dataset.rly !== "sample") return;
+      if (!attached() || event.target.dataset.rly !== "sample") return;
       ui.sample = event.target.value;
       redraw("sample");
     };
     root.onkeydown = (event) => {
       if (event.key === "Escape" && ui.preview) {
         event.stopPropagation();
-        const id = ui.preview.issue;
-        ui.preview = null;
-        redraw("preview", id);
+        act2("cancel", ui.preview.issue, ui.preview.id);
       }
     };
     root.onclick = (event) => {
       const control2 = event.target.closest("button[data-rly]");
       if (!control2 || control2.disabled) return;
-      const { rly: type, id } = control2.dataset;
+      const { rly: type, id, ref: ref2 } = control2.dataset;
+      act2(type, id, ref2);
+    };
+    function act2(type, id, ref2) {
+      if (!attached()) return;
       const current = state.relay || newRelay();
       if (type === "issue") return ctx.issue(id);
       if (type === "continue" || type === "open-run") {
         const { draft, run } = historyOf(ctx, id);
-        if (!draft) return ctx.toast("请先核对原会话、引用及需求版本");
+        if (!draft || ref2 && ref2 !== draft.resume.questionId) return ctx.toast("请先核对原会话、引用及需求版本");
         if (run) return ctx.openDsh(run.sessionId);
         if (type === "open-run") return ctx.toast("原回执暂不可用，请核对运行中心");
         return ctx.chat(id, draft.text, draft.resume);
       }
-      if (type === "preview") {
-        ui.preview = previewFor(current, state.items, id);
+      if (type === "preview" || type === "preview-same") {
+        ui.preview = previewFor(current, state.items, id, type === "preview-same" ? "same" : "specific");
         if (!ui.preview) return ctx.toast("暂时无法预览，请核对当前状态");
         return redraw("cancel", id);
       }
-      if (type === "cancel") {
-        ui.preview = null;
-        return redraw("preview", id);
-      }
-      if (type === "confirm" && ui.preview?.issue !== id) return;
-      const action3 = { type, id, key: ui.sample, preview: ui.preview };
+      if (["confirm", "cancel"].includes(type) && (ui.preview?.issue !== id || ref2 && ref2 !== ui.preview.id)) return;
+      const action3 = { type, id, ref: ref2, key: ui.sample, preview: ui.preview };
       const result = stepRelay(current, state.items, action3, (/* @__PURE__ */ new Date()).toLocaleTimeString("zh-CN", { hour12: false }));
+      const previewAction = ui.preview?.wording === "same" ? "preview-same" : "preview";
       ui.preview = null;
       if (result.relay !== current) {
         state.relay = result.relay;
+        if (type === "close" && ctx.ui.agent?.resume?.questionId === ref2 && ctx.ui.agent.resume.issueId === id) {
+          ctx.ui.agent = { id: "", draft: "" };
+        }
         ctx.save();
       }
       if (type === "confirm" && result.relay !== current) ui.sample = id;
-      ui.focus = { action: type === "confirm" || type === "read" ? "sample" : type, id: "" };
+      if (type === "reset" && ui.sample === id) ui.sample = "plain";
+      ui.focus = type === "cancel" ? { action: previewAction, id } : type === "close" ? { action: "reset", id } : type === "reset" ? { action: "preview-same", id } : { action: type === "confirm" || type === "read" ? "sample" : type, id: "" };
       ctx.render();
       ctx.toast(result.notice);
-    };
+    }
   }
 
-  // paymentgo/modules/team.mjs
+  // modules/team.mjs
   var people = [...owners, "陈屿", "沈青", "周岚", "陆遥"];
   var roles = [
     ["product", "产品", "明确需求", "整理用户场景、边界和可验收的预期。"],
@@ -2460,7 +2621,7 @@
     };
   }
 
-  // paymentgo/modules/ops.mjs
+  // modules/ops.mjs
   var tabs2 = { sessions: "会话轨迹", team: "智能体编队", bots: "Bot 平台", models: "模型用量" };
   var locations = { local: "本机", server: "服务器" };
   var notices = {
@@ -2939,7 +3100,7 @@
     };
   }
 
-  // paymentgo/modules/studio.mjs
+  // modules/studio.mjs
   var scenes = [
     { id: "idle", name: "未预约", label: "立即预约", rule: "点按后变为已预约，给出开服提醒。" },
     { id: "reserved", name: "已预约", label: "已预约", rule: "展示提醒信息，允许取消预约。" },
@@ -2973,9 +3134,9 @@
     return "PG-" + index;
   }
   function createPrd(item2, revision) {
-    const { copy, version } = revision;
+    const { copy, version: version2 } = revision;
     return {
-      version,
+      version: version2,
       title: item2.title,
       summary: item2.summary,
       game: copy.title,
@@ -3136,10 +3297,10 @@
     const lastEdit = project.edits.at(-1);
     const suggestion = copy.idle === "开服提醒我" ? "预约按钮改成「立即预约」" : "预约按钮改成「开服提醒我」";
     const readOnly = !draft && (revision !== current || project.draft);
-    const version = esc2(revision.version);
+    const version2 = esc2(revision.version);
     if (readOnly) {
       return `<div class="std-content">
-      <div class="std-intro">${icon2("layers", 18)}<strong>已保存的原型 v${version}</strong></div>
+      <div class="std-intro">${icon2("layers", 18)}<strong>已保存的原型 v${version2}</strong></div>
       <p>此版本只读。切换状态可检查当时的卡片文案。</p>
       <div class="std-diff">${Object.entries(fields2).map(([key2, title]) => `<div><span>${title}</span><b>${esc2(copy[key2])}</b></div>`).join("")}</div>
       <div class="std-actions">${action2("prd", "查看或生成 PRD")}${action2("latest", project.draft ? "继续编辑草稿" : "回到最新版本", "primary")}</div>
@@ -3170,7 +3331,7 @@
       </details>
     </div>
     <div class="std-bottom">
-      <div class="std-footnote">${draft ? "草稿仅保存在本地" : `原型 v${version} 已保存`}${draft ? action2("discard", "放弃修改", "quiet") : ""}</div>
+      <div class="std-footnote">${draft ? "草稿仅保存在本地" : `原型 v${version2} 已保存`}${draft ? action2("discard", "放弃修改", "quiet") : ""}</div>
       <div class="std-actions">
         ${action2("save", `保存 v${esc2(current.version + 1)}`, draft ? "primary" : "", draft ? "" : 'disabled title="修改后可以保存新版本"')}
         ${action2("prd", icon2("file", 15) + (project.prds[revision.version] && !draft ? "查看 PRD" : "生成 PRD"), draft ? "" : "primary", draft ? 'disabled title="请先保存原型"' : "")}
@@ -3523,10 +3684,10 @@ ${copy.blurb}
           return persist({ version: current.version, downloaded: false, error: "" });
         case "save": {
           if (!draft || !project.draft) return;
-          const version = current.version + 1;
-          project.versions.push({ version, copy: { ...project.draft } });
+          const version2 = current.version + 1;
+          project.versions.push({ version: version2, copy: { ...project.draft } });
           project.draft = null;
-          return persist({ version, downloaded: false, error: "" }, `已在本地保存原型 v${version}`);
+          return persist({ version: version2, downloaded: false, error: "" }, `已在本地保存原型 v${version2}`);
         }
         case "document":
           return open({ tab: "prd" });
@@ -3581,7 +3742,7 @@ ${copy.blurb}
     };
   }
 
-  // paymentgo/modules/portals.mjs
+  // modules/portals.mjs
   var entries = [
     ["issues", "DevOps", "checklist", "jade", "项目协作", "需求管理与评审"],
     ["repo", "代码仓", "branch", "indigo", "项目协作", "分支与合并请求"],
@@ -4224,7 +4385,7 @@ ${copy.blurb}
     if (result.status === "returned" && result.tool === last.tool && result.issueId === id && result.portalId === tab.portal && result.revision === tab.revision && result.tabId === tab.id) return result;
   }
 
-  // paymentgo/ui/monitor.mjs
+  // ui/monitor.mjs
   var format2 = (t) => new Date(t).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
   var questionList = ["我现在有多少个需求在跑？", "哪些任务已经卡了半个小时？", "哪些问题需要我确认？", "有哪些待处理的审批？"];
   var link = (name, what, val, symbol) => `<button type="button" class="pg-btn quiet" data-pg-action="${name}" data-val="${esc(val || "")}">${symbol ? icon(symbol, 15) : ""}${esc(what)}</button>`;
@@ -4304,7 +4465,7 @@ ${copy.blurb}
  </section>`;
   }
 
-  // paymentgo/modules/devices.mjs
+  // modules/devices.mjs
   var devices = {
     tablet: { title: "平板", icon: "monitor", size: "2560 × 1600" },
     phone: { title: "手机", icon: "phone", size: "1080 × 2400" }
@@ -4669,7 +4830,7 @@ ${copy.blurb}
     };
   }
 
-  // paymentgo/modules/designer.mjs
+  // modules/designer.mjs
   var presets = {
     "PG-251": {
       template: "game",
@@ -5226,7 +5387,7 @@ ${pretty(view.card)}`);
     };
   }
 
-  // paymentgo/modules/transfer.mjs
+  // modules/transfer.mjs
   var sample = structuredClone(seed().items.find((row) => row.id === "PG-251"));
   var stories = ["首发卡片展示", "预约与取消", "开服提醒及下载", "状态切换与验收"];
   var pair = /^[0-9a-f]{8}-[0-9a-f]{4}$/;
@@ -5369,8 +5530,8 @@ ${pretty(view.card)}`);
     return update(state, { accepted: { id, from, cardId: card2.id, after } }, "accept", id, now, board2);
   }
   function localCard(state) {
-    const accepted = state.transfer.accepted;
-    const cards2 = state.studio?.cards?.filter((row) => row.id === accepted?.cardId);
+    const accepted2 = state.transfer.accepted;
+    const cards2 = state.studio?.cards?.filter((row) => row.id === accepted2?.cardId);
     const card2 = cards2?.length === 1 && cards2[0];
     return card2?.kind === "delegate" && card2.status === "accepted" && card2.issueId === sample.id ? card2 : null;
   }
@@ -5387,12 +5548,12 @@ ${pretty(view.card)}`);
     return { call: call.id, result: result.id };
   }
   function draftReceipt(state, live, now = Date.now()) {
-    const accepted = state.transfer.accepted;
+    const accepted2 = state.transfer.accepted;
     const evidence3 = transferEvidence(state, live);
-    if (!accepted || !evidence3) return { error: "trace" };
-    if (!validTime(accepted.id, now)) return { error: "time" };
-    if (sameValue(evidence3, accepted.evidence)) return { existing: accepted.id };
-    return update(state, { accepted: { ...accepted, evidence: evidence3 } }, "receipt", accepted.id, now);
+    if (!accepted2 || !evidence3) return { error: "trace" };
+    if (!validTime(accepted2.id, now)) return { error: "time" };
+    if (sameValue(evidence3, accepted2.evidence)) return { existing: accepted2.id };
+    return update(state, { accepted: { ...accepted2, evidence: evidence3 } }, "receipt", accepted2.id, now);
   }
   function renderTransfer(host, ctx) {
     const { state, esc: esc2, icon: icon2 } = ctx;
@@ -5410,13 +5571,13 @@ ${pretty(view.card)}`);
     }
     const data = state.transfer;
     const local2 = pairingCode(data);
-    const accepted = data.accepted;
+    const accepted2 = data.accepted;
     const card2 = localCard(state);
     const live = ctx.live();
     const evidence3 = transferEvidence(state, live);
     const offer = data.offers.find((row) => row.id === ui.offer) || data.offers[0];
     const preview2 = ui.preview ? inspectTransfer(state, ui.preview) : null;
-    const ready2 = accepted?.evidence && evidence3 && sameValue(accepted.evidence, evidence3);
+    const ready2 = accepted2?.evidence && evidence3 && sameValue(accepted2.evidence, evidence3);
     const lastReceived = data.offers.find((row) => row.received);
     const button3 = (key2, title, primary = false) => `<button type="button" data-xfer="${key2}"
     class="pg-btn ${primary ? "primary" : ""}" ${ui.failed ? "disabled" : ""}>${title}</button>`;
@@ -5468,14 +5629,14 @@ ${pretty(view.card)}`);
         </div>` : ""}
       </section>
     </div>
-    ${accepted && card2 && !ui.failed ? `<section class="pg-card xfer-box xfer-verify">
+    ${accepted2 && card2 && !ui.failed ? `<section class="pg-card xfer-box xfer-verify">
       <div class="xfer-line"><h3>${icon2("checklist")} 本机接收方 · PG-251</h3>
         <span class="pg-pill" data-xfer="accepted">已接收</span></div>
       <p>SE-251 · 首发卡片展示、预约与取消、开服提醒及下载、状态切换与验收。</p>
       <p>${evidence3 ? '<strong data-xfer="verified">本机接收会话已记录对应的工具调用和成功返回。</strong>' : "在 SuperAgent 手动发送「核对交接 PG-251」，完成后回到这里检查本机工具记录。"}</p>
       <div class="xfer-line">${button3("verify", "在本机核对", !evidence3)}
         ${button3("receipt", "检查记录并生成回执码", !!evidence3)}</div>
-      ${ready2 && validTime(accepted.id, Date.now()) ? output("reply", "合成回执码 · 交回 " + esc2(accepted.from), code("R", local2, accepted.from, accepted.id)) : ""}
+      ${ready2 && validTime(accepted2.id, Date.now()) ? output("reply", "合成回执码 · 交回 " + esc2(accepted2.from), code("R", local2, accepted2.from, accepted2.id)) : ""}
     </section>` : ""}
     <section class="pg-card xfer-box xfer-history"><h3>${icon2("log")} 本机轨迹</h3>
       ${history3 ? "<ol>" + history3 + "</ol>" : "<p>生成或确认演练码后，此处按时间记录进度。不会自动发送或审批。</p>"}
@@ -5553,9 +5714,9 @@ ${pretty(view.card)}`);
     };
   }
 
-  // paymentgo/ui/views.mjs
+  // ui/views.mjs
   var attrs = (val) => 'data-val="' + esc(val) + '"';
-  var subtitle = { agent: "本机对话 · 需求与案例路由", overview: "先处理需要你判断的事项，其他需求按阶段跟进。", todos: "本人汇报、协作回复与待决事项", portals: "本地门户库与多标签演练", studio: "原型版本、产品需求与交接", cases: "已验证的方法与本地候选", ops: "DSH 会话、Bot 和模型用量" };
+  var subtitle = { agent: "本机对话 · 需求与案例路由", overview: "先处理需要你判断的事项，其他需求按阶段跟进。", todos: "本人汇报、协作回复与待决事项", portals: "门户库、原生流水线与真机演练", studio: "原型版本、产品需求与交接", cases: "已验证的方法与本地候选", ops: "DSH 会话、Bot 和模型用量" };
   var localTime = (t) => Number.isFinite(t) && t > 0 ? new Date(t).toLocaleTimeString("zh-CN", { hour12: false }) : "";
   var key = (id) => String(id || "").replace(/^session-/, "").slice(0, 8);
   var names2 = { "turn/start": "回合开始", "turn/end": "回合结束", "agent/inbox/spliced": "输入已接收", "tool/call": "请求工具", "tool/result": "工具回执", "agent/error": "运行异常", "user/message": "用户消息", "assistant/message": "助手回复", "approval/asked": "等待审批", "approval/decided": "审批决定", "step/start": "步骤开始", "step/end": "步骤结束", "session/title": "会话标题", "session/created": "创建会话" };
@@ -5564,6 +5725,15 @@ ${pretty(view.card)}`);
   Object.assign(status4, { "allowed-once": "允许一次", rejected: "拒绝", unavailable: "不可用", decided: "已决定" });
   function rowsFor(live, ctx) {
     return live.sessions.map((s) => ({ ...s, activity: live.trace.filter((e) => e.session === s.id) })).filter((s) => s.bound || s.id === ctx.state.personal || !s.blank || s.activity.length > 0);
+  }
+  function nativeDetail({ nativeProof: p }) {
+    if (!p) return "";
+    const source = { active: "可见原生页", retained: "保留的原生页", "fixture-api": "合成接口" }[p.source];
+    const status5 = { success: "成功", failed: "失败", running: "运行中" }[p.status];
+    return `<div class="np-trace"><strong>${esc(source)} · ${esc(p.issueId)}</strong>
+   <span>${esc(p.pipelineId)} · ${esc(status5)}</span>
+   ${p.instanceId ? `<span>页面 ${esc(p.instanceId.slice(0, 8))}</span>` : `<span>${esc(p.repository)} · ${esc(p.evidenceId)} ${esc(p.failureReason)}</span>`}
+   <code>回合 ${esc(p.turnId)} · 本地回执 ${esc(p.localReceiptId.slice(0, 13))}</code></div>`;
   }
   function runHTML(ctx, limitTo) {
     const info3 = ctx.live();
@@ -5585,7 +5755,7 @@ ${pretty(view.card)}`);
    <h3>${esc(current.title)}</h3>
    <div class="pg-row pg-wrap pg-sub">${esc(current.bound || "个人工作区")}${current.receiver ? " · 接收方" : ""}　·　${current.running ? "运行中" : "空闲"}　·　最近 ${timeline.length} 条元数据
      <span class="pg-grow"></span>${action("refreshRun", "更新记录", "refresh", "quiet", attrs(current.id))}</div>
-   <div class="pg-timeline">${timeline.length ? timeline.map((e) => `<div class="pg-evt"><time>${esc(localTime(e.at))}</time><b>${esc(names2[e.type] || e.type)}</b><span>${esc(e.tool || e.type)}</span><em>${esc(status4[e.status] || e.status || "")}</em></div>`).join("") : '<p class="pg-sub">尚未收到会话事件。请从原对话发送第一条消息。</p>'}</div>
+   <div class="pg-timeline">${timeline.length ? timeline.map((e) => `<div class="pg-evt"><time>${esc(localTime(e.at))}</time><b>${esc(names2[e.type] || e.type)}</b><span>${esc(e.tool || e.type)}</span><em>${esc(status4[e.status] || e.status || "")}</em></div>${nativeDetail(e)}`).join("") : '<p class="pg-sub">尚未收到会话事件。请从原对话发送第一条消息。</p>'}</div>
   </section></div>`;
   }
   function showRun(host, ctx, item2) {
@@ -5639,12 +5809,12 @@ ${pretty(view.card)}`);
     ${state.items.map((r) => `<option value="${esc(r.id)}" ${matched === r ? "selected" : ""}>${esc(r.id)} · ${esc(r.title)}</option>`).join("")}
    </select>
    <span class="pg-grow"></span><span class="pg-sub">本地演练模型</span>
-   ${data.resume ? action("exitReply", "取消续接") : ""}
+   ${data.resume ? action("exitReply", "取消续接") : data.pin ? action("cancelPortal", "取消核对") : ""}
    ${action("submit", data.resume ? "确认发送到原会话" : "发送", "send", "primary")}
   </div>
  </div>
  <div class="pg-route" data-route></div>
- <div class="pg-asks">${data.resume ? "" : ["汇报进度", "读取演练", "写入演练", "长回复"].map((x) => action("example", x, null, "", attrs(x))).join("")}</div>
+ <div class="pg-asks">${data.resume || data.pin ? "" : ["汇报进度", "读取演练", "写入演练", "长回复", "查询最近流水线 PG-252"].map((x) => action("example", x, null, "", attrs(x))).join("")}</div>
  <section class="pg-two">
    <div class="pg-card pg-small-panel"><div class="pg-row"><h3>需要我处理</h3><span class="pg-grow"></span>${action("todos", "全部", "right", "quiet")}</div>${lists.slice(0, 4).map((r) => `<button type="button" data-issue="${esc(r.id)}"><span class="pg-code">${r.id}</span><b>${esc(r.next)}</b>${icon("right", 13)}</button>`).join("") || "<p>本机没有待决项。</p>"}</div>
    <div class="pg-card pg-small-panel"><div class="pg-row"><h3>最近对话</h3><span class="pg-grow"></span>${action("ops", "运行中心", "right", "quiet")}</div>${sessions.slice(0, 4).map((s) => `<button data-pg-action="openSession" data-val="${esc(s.id)}"><span class="pg-code">${esc(s.bound || "个人")}</span><b>${esc(s.title)}</b>${icon("right", 13)}</button>`).join("") || "<p>发送后，回复与审批会在官方对话中显示。这里只列本机已有会话。</p>"}
@@ -5653,6 +5823,10 @@ ${pretty(view.card)}`);
  <p class="pg-sub pg-explain">发送只进入本机 DSH。回复由本地规则生成，读写演练使用内存计数器，不会发给同事。</p>
  </div>`;
     const sel = host.querySelector("#pg-target"), ask = host.querySelector("#pg-ask");
+    if (data.pin) {
+      sel.disabled = true;
+      ask.readOnly = true;
+    }
     if (data.resume) {
       sel.value = data.resume.issueId;
       sel.disabled = true;
@@ -5686,6 +5860,9 @@ ${pretty(view.card)}`);
       data.id = sel.value;
       host.querySelector("[data-route]").innerHTML = r === false ? `<span class="pg-bad">需求编号不唯一或不存在，请明确选择目标</span>` : `<div class="pg-row pg-wrap">${icon("branch", 14)} <b>${r ? esc(r.id + " · " + r.title) : "个人工作区"}</b><span>${(r ? r.sessionId : state.personal) ? "继续原会话" : "发送时创建独立会话"}</span>
    ${c ? action("case-ref", "参考 " + c.id, "book", "quiet", attrs(c.id)) : ""}</div>`;
+      if (data.pin && r !== false) {
+        host.querySelector("[data-route]").innerHTML = '<span class="pg-pill">仅核对原生标签</span> ' + esc(data.id + " · 实例 " + data.pin.instanceId.slice(0, 8)) + "　关闭或重开后请重新发起";
+      }
       if (data.assignment && r !== false) {
         const card2 = state.studio?.cards?.find((c2) => c2.id === data.assignment);
         host.querySelector("[data-route]").innerHTML = '<span class="pg-pill">模拟接收方</span> ' + esc(sel.value) + " · " + (card2?.receiverSessionId ? "回到接收方原会话" : "发送时建立独立接收会话") + '　<button type="button" class="pg-btn quiet" data-pg-action="exitHandoff">退出接收方</button>';
@@ -5703,7 +5880,7 @@ ${pretty(view.card)}`);
     function send() {
       const r = target();
       if (r === false || !ask.value.trim()) return;
-      void ctx.start(r?.id || "", ask.value.trim(), data.assignment, data.resume);
+      void ctx.start(r?.id || "", ask.value.trim(), data.assignment, data.resume, data.pin);
     }
     host.querySelector("[data-pg-action=submit]").onclick = send;
     ask.onkeydown = (e) => {
@@ -5716,10 +5893,10 @@ ${pretty(view.card)}`);
   function sections(host, ctx, key2) {
     const tools = key2 === "studio";
     const tab = tools ? ctx.ui.studioSection || "prototype" : ctx.ui.portalSection || "library";
-    const menu = tools ? [["prototype", "产品需求与交接", "studio"], ["designer", "AI 卡片设计", "layers"], ["transfer", "双端联调", "branch"]] : [["library", "多标签工作台", "grid"], ["devices", "鸿蒙设备与自动化", "phone"]];
+    const menu = tools ? [["prototype", "产品需求与交接", "studio"], ["designer", "AI 卡片设计", "layers"], ["transfer", "双端联调", "branch"]] : [["library", "门户库 · 多标签", "grid"], ["native", "原生门户", "monitor"], ["devices", "鸿蒙设备与自动化", "phone"]];
     host.innerHTML = `<div class="pg-subnav">${seg(menu, tab, tools ? "studioSection" : "portalSection")}</div><div data-section="${tab}"></div>`;
     const body = host.querySelector("[data-section]");
-    const view = { prototype: renderStudio, designer: renderDesigner, library: renderPortals, devices: renderDevices, transfer: renderTransfer }[tab];
+    const view = { prototype: renderStudio, designer: renderDesigner, library: renderPortals, native: ctx.nativePortals.mount, devices: renderDevices, transfer: renderTransfer }[tab];
     view(body, ctx);
   }
   function showPage(host, ctx, key2) {
@@ -5801,6 +5978,11 @@ ${pretty(view.card)}`);
         ctx.render();
         const c = host.querySelector(".pg-drawer-scroll");
         if (c) c.scrollTop = 0;
+        return;
+      }
+      if (a === "cancelPortal") {
+        ui.agent = { id: ui.agent.id, draft: "" };
+        ctx.render();
         return;
       }
       if (a === "exitReply") {
@@ -5892,6 +6074,15 @@ ${pretty(view.card)}`);
         ui.liveId = v;
         ui.traceDetail = null;
         ctx.render();
+        try {
+          const rows = await ctx.getTrace(v);
+          if (ui.liveId === v && host.isConnected && host.dataset.pgApp === key2) {
+            ui.traceDetail = { id: v, rows: rows.trace };
+            renderRefresh(host, ctx);
+          }
+        } catch {
+          ctx.toast("详细回执暂不可用，保留已收到的事件");
+        }
         return;
       }
       if (a === "refreshRun") {
@@ -5917,7 +6108,7 @@ ${pretty(view.card)}`);
     }
   }
 
-  // paymentgo/ui/base.css
+  // ui/base.css
   var base_default = `/* PaymentGo surfaces are mounted only in their registered global panel. */
 .pg-scope{
  --ink:#192a40;--sub:#50667b;--muted:#657890;--teal:#0c6b81;--soft:#e3f1f5;--line:#dce3e6;--paper:#fff;--canvas:#f7f9fa;--amber:#935209;--red:#ae3c34;--green:#14765f;
@@ -6177,10 +6368,257 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
 .pg-brief+.pg-toast{z-index:15}
 `;
 
-  // paymentgo/modules/portals.css
+  // modules/native-portal.mjs
+  var channel = "paymentgo.native.v1";
+  var random = () => crypto.randomUUID().replaceAll("-", "");
+  var labels5 = {
+    NOT_READY: "页面尚未就绪。请刷新标签列表，必要时关闭后重新打开。",
+    CLOSED: "标签已关闭。刷新列表可查看其余标签。",
+    STALE: "该区域已重新绑定，请刷新标签列表。",
+    SCOPE_MISMATCH: "工作区已变更，请重新核对身份和需求。",
+    TAB_LIMIT: "最多保留 6 个原生页。请先关闭不再需要的标签。",
+    UNAVAILABLE: "暂时无法连接 Windows 桌面程序。请保留当前窗口，稍后刷新标签列表。"
+  };
+  function createPortalClient(port, invalidated = () => {
+  }) {
+    const pending = /* @__PURE__ */ new Map();
+    let stopped = false;
+    const receive2 = ({ data }) => {
+      if (data?.channel !== channel) return;
+      if (data.invalidated) invalidated(data);
+      else pending.get(data.id)?.(data);
+    };
+    port?.addEventListener("message", receive2);
+    function request(action3, fields5 = {}) {
+      const id = random();
+      return new Promise((resolve) => {
+        const finish = (data) => {
+          clearTimeout(timer);
+          pending.delete(id);
+          resolve(data);
+        };
+        const fail = () => finish({ ok: false, code: "UNAVAILABLE" });
+        const timer = setTimeout(fail, action3 === "open" ? 33e3 : 4500);
+        if (!port || stopped || pending.size >= 32) return fail();
+        pending.set(id, finish);
+        try {
+          port.postMessage({ ...fields5, channel, action: action3, id });
+        } catch (error) {
+          fail();
+        }
+      });
+    }
+    return { request, stop() {
+      stopped = true;
+      port?.removeEventListener("message", receive2);
+      for (const finish of pending.values()) finish({ ok: false, code: "UNAVAILABLE" });
+    } };
+  }
+  function leasePane(send, identity, observe, error) {
+    let retired = false, detach, lease;
+    const release = () => send("release", { ...identity, lease });
+    void send("bind", identity).then((reply2) => {
+      if (!reply2.ok) {
+        if (!retired) error(reply2.code);
+        return;
+      }
+      lease = reply2.lease;
+      if (retired) {
+        void release();
+        return;
+      }
+      let last = "", busy = false, queued = false, rect;
+      const update2 = async (next) => {
+        if (retired) return;
+        rect = next;
+        if (busy) {
+          queued = true;
+          return;
+        }
+        const key2 = JSON.stringify(next);
+        if (last === key2) return;
+        last = key2;
+        busy = true;
+        const r = await send(next ? "layout" : "conceal", { ...identity, lease, ...next });
+        busy = false;
+        if (retired) return;
+        if (!r.ok && r.code !== "BOUNDS") error(r.code);
+        if (!r.ok) last = "";
+        if (queued) {
+          queued = false;
+          void update2(rect);
+        }
+      };
+      detach = observe(update2);
+    });
+    return () => {
+      if (retired) return;
+      retired = true;
+      detach?.();
+      if (lease) void release();
+    };
+  }
+  function watch(slot, update2) {
+    const doc = slot.ownerDocument, win = doc.defaultView;
+    const viewport = slot.closest(".pg-content");
+    function measure() {
+      if (!slot.isConnected || doc.hidden || slot.closest("[inert]") || doc.querySelector('[aria-modal="true"]'))
+        return void update2(null);
+      const box = slot.getBoundingClientRect(), clip = viewport.getBoundingClientRect();
+      const x = Math.max(0, box.left, clip.left), y = Math.max(0, box.top, clip.top);
+      const right = Math.min(win.innerWidth, box.right, clip.right), bottom = Math.min(win.innerHeight, box.bottom, clip.bottom);
+      const covered = [...doc.querySelectorAll('.pg-toast:not([hidden]),[role="menu"],[role="dialog"],dialog[open]')].some((overlay) => {
+        if (slot.contains(overlay) || overlay.contains(slot)) return false;
+        const area = overlay.getBoundingClientRect();
+        return area.width > 0 && area.height > 0 && area.right > x && area.left < right && area.bottom > y && area.top < bottom;
+      });
+      if (covered || right - x < 100 || bottom - y < 60 || ![[x + 2, y + 2], [right - 2, y + 2], [x + 2, bottom - 2], [right - 2, bottom - 2], [(x + right) / 2, (y + bottom) / 2]].every(([a, b]) => slot.contains(doc.elementFromPoint(a, b)))) return void update2(null);
+      const ratio = win.devicePixelRatio || 1;
+      const px = Math.ceil(x * ratio), py = Math.ceil(y * ratio);
+      void update2({ x: px, y: py, width: Math.floor(right * ratio) - px, height: Math.floor(bottom * ratio) - py });
+    }
+    const resized = new ResizeObserver(measure);
+    resized.observe(slot);
+    resized.observe(viewport);
+    const dialogs = new MutationObserver(measure);
+    dialogs.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["inert", "aria-modal", "hidden", "open", "aria-hidden"] });
+    const events = [[win, "scroll"], [win, "resize"], [doc, "visibilitychange"], [doc, "transitionend"]];
+    for (const [target, event] of events) target.addEventListener(event, measure, true);
+    measure();
+    return () => {
+      resized.disconnect();
+      dialogs.disconnect();
+      for (const [target, event] of events) target.removeEventListener(event, measure, true);
+    };
+  }
+  function createNativePortals(port) {
+    let detach, onInvalidated;
+    const client = createPortalClient(port, (data) => onInvalidated?.(data));
+    function unmount() {
+      detach?.();
+      detach = void 0;
+    }
+    function mount(host, ctx) {
+      unmount();
+      const { esc: esc2, icon: icon2 } = ctx;
+      const button3 = (op, title, symbol, style = "", attr2 = "") => `<button type="button" class="pg-btn ${style}" data-native="${op}" ${attr2}>${icon2(symbol, 15)}${title}</button>`;
+      const fixtures = ["PG-251", "PG-252", "PG-253"].map((id) => ctx.get(id)).filter(Boolean);
+      if (!port) {
+        host.innerHTML = '<div class="pg-empty pg-card"><b>请在 PaymentGo Windows 桌面版中使用原生门户</b><p>浏览器预览只提供多标签演练，不会启动 WebView2。</p></div>';
+        return;
+      }
+      if (ctx.ui.issue || ctx.ui.layer) return;
+      let active = true, busy = false, release, state;
+      const usable = () => active && host.isConnected;
+      const failed = (code2) => {
+        if (!usable()) return;
+        release?.();
+        host.innerHTML = `<div class="pg-empty pg-card"><p>${esc2(labels5[code2] || labels5.UNAVAILABLE)}</p>${button3("list", "刷新列表", "refresh")}</div>`;
+      };
+      const identity = (t) => ({ tabId: t.tabId, instanceId: t.instanceId, scope: state.scope });
+      const target = () => state.tabs.find((t) => t.tabId === state.selected);
+      function draw() {
+        release?.();
+        const tab = target(), choice = fixtures.find((x) => x.id === ctx.ui.pipelineChoice) || fixtures[1] || fixtures[0];
+        const tabs4 = state.tabs.map((t) => `<div class="np-tab" data-current="${t === tab}">
+        <button type="button" data-native="select" data-tab="${esc2(t.tabId)}" aria-pressed="${t === tab}">${icon2("branch", 14)}${esc2(t.issueId)}</button>
+        <button type="button" data-native="close" data-tab="${esc2(t.tabId)}" aria-label="关闭 ${esc2(t.issueId)} 原生门户">${icon2("close", 14)}</button>
+      </div>`).join("");
+        const intro = `<div class="np-intro">
+        <span>${icon2("monitor", 25)}</span><h2>在同一个标签页继续工作</h2>
+        <p>选一条需求，打开本机流水线。切到 SuperAgent 后，页面和滚动位置会保留到你关闭标签。</p>
+        <p>也可以直接查最近一次运行，结果来自本地合成数据。</p></div>`;
+        host.innerHTML = `<section class="np" aria-label="Windows 原生门户">
+        <div class="np-actions pg-row pg-wrap">
+          <div class="pg-row np-tabs">${tabs4}</div>
+          <div class="pg-grow"></div>
+          <select data-native-issue class="pg-input" aria-label="选择流水线需求">
+           ${fixtures.map((item2) => `<option value="${esc2(item2.id)}" ${item2 === choice ? "selected" : ""}>${esc2(item2.id + " · " + item2.title)}</option>`).join("")}
+          </select>
+          ${button3("open", "打开流水线", "plus", tab ? "" : "primary")}
+          ${button3("latest", "查最近运行", "search", "quiet")}
+        </div>
+        ${!tab ? intro : `<div class="np-live pg-row pg-wrap" data-native-active="${esc2(tab.issueId)}">
+          <span class="np-mode" data-human="${tab.human}">${icon2(tab.human ? "pause" : "shield", 14)} ${tab.human ? "由你接管" : "允许只读核对"}</span>
+          <span class="np-id">${esc2(tab.issueId)} · ${esc2(tab.instanceId.slice(0, 8))}</span><div class="pg-grow"></div>
+          ${tab.human ? button3("return", "交还给 Agent", "play", "primary") : button3("take", "我来接管", "pause")}
+          ${button3("read", "请 SuperAgent 核对", "agent", tab.human ? "" : "primary")}
+        </div>
+        ${tab.healthy ? '<div class="np-viewport" data-native-area></div>' : '<div class="pg-empty">页面不可用。请关闭此标签，再重新打开。</div>'}`}
+      </section>
+      <div class="np-caption">${icon2("shield", 14)} WebView2 · 本地合成页　${tab ? "离开只隐藏，关闭会清除临时备注。接管或编辑时暂停 Agent 读取。" : "只使用独立临时配置，不连接外部站点。"}</div>`;
+        if (tab?.healthy) {
+          const area = host.querySelector("[data-native-area]");
+          release = leasePane(client.request, identity(tab), (update2) => watch(area, update2), failed);
+        }
+      }
+      async function invoke(action3, fields5 = {}) {
+        if (busy || !usable()) return;
+        busy = true;
+        host.setAttribute("aria-busy", "true");
+        if (action3 === "open") {
+          const b = host.querySelector('[data-native="open"]');
+          b.disabled = true;
+          b.textContent = "正在打开…";
+        }
+        const info3 = await client.request(action3, fields5);
+        busy = false;
+        if (!usable()) return;
+        host.removeAttribute("aria-busy");
+        if (!info3.ok) return failed(info3.code);
+        state = info3;
+        if (action3 === "select") ctx.ui.pipelineChoice = target()?.issueId;
+        draw();
+        if (target()?.opening) setTimeout(() => {
+          if (usable()) void invoke("list");
+        }, 350);
+      }
+      host.onchange = (e) => {
+        if (e.target.matches("[data-native-issue]")) ctx.ui.pipelineChoice = e.target.value;
+      };
+      host.onclick = (e) => {
+        const el = e.target.closest("button[data-native]");
+        if (!el || !usable() || busy) return;
+        const op = el.dataset.native;
+        if (op === "list") return void invoke("list");
+        const issueId = host.querySelector("[data-native-issue]").value;
+        if (op === "latest") return ctx.chat(issueId, "查询最近流水线 " + issueId);
+        if (op === "read") return ctx.chat(target().issueId, "读取原生门户 " + target().issueId, void 0, identity(target()));
+        if (op === "open") return void invoke(op, { scope: state.scope, issueId });
+        const tab = el.dataset.tab ? state.tabs.find((t) => t.tabId === el.dataset.tab) : target();
+        if (tab) void invoke(op, identity(tab));
+      };
+      onInvalidated = (data) => {
+        if (!usable() || state?.scope !== data.scope || target()?.instanceId !== data.invalidated) return;
+        release?.();
+        if (!busy) void invoke("list");
+      };
+      detach = () => {
+        active = false;
+        onInvalidated = void 0;
+        release?.();
+        host.onclick = host.onchange = null;
+      };
+      host.innerHTML = '<div class="pg-sub" role="status">正在核对本机原生标签…</div>';
+      void invoke("list");
+    }
+    async function matches2(pin, issueId) {
+      const info3 = await client.request("list");
+      return info3.ok && info3.scope === pin.scope && info3.tabs.some((tab) => tab.tabId === pin.tabId && tab.instanceId === pin.instanceId && tab.issueId === issueId && tab.healthy);
+    }
+    return { mount, unmount, matches: matches2, stop() {
+      unmount();
+      client.stop();
+    } };
+  }
+
+  // modules/native-portal.css
+  var native_portal_default = ".pg-scope .np{border:1px solid var(--line);border-radius:13px;background:var(--paper);overflow:hidden;box-shadow:0 3px 10px #10233b05}\n.pg-scope .np-actions{background:var(--cool);padding:10px 14px;border-bottom:1px solid var(--line)}\n.pg-scope .np-actions .pg-input{max-width:min(265px,100%);font-size:13px;min-height:34px}\n.pg-scope .np-tabs{gap:3px;flex-wrap:wrap}\n.pg-scope .np-tab{display:flex;align-items:center;border:1px solid transparent;color:var(--sub);border-radius:8px;overflow:hidden}\n.pg-scope .np-tab[data-current=true]{background:var(--soft);border-color:color-mix(in srgb,var(--teal) 18%,transparent);color:var(--teal)}\n.pg-scope .np-tab button{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:500;padding:7px 10px}\n.pg-scope .np-tab button+button{padding:8px 8px 8px 4px}\n.pg-scope .np-tab button:hover{background:var(--line)}\n.pg-scope .np-live{padding:11px 15px;gap:12px;border-bottom:1px solid var(--line)}\n.pg-scope .np-id{color:var(--sub);font:12px var(--mono)}\n.pg-scope .np-mode,.pg-scope .np-caption{display:flex;gap:6px;align-items:center;font-size:12px}\n.pg-scope .np-mode{color:var(--green);font-weight:500}\n.pg-scope .np-mode[data-human=true]{color:var(--amber)}\n.pg-scope .np-caption{color:var(--sub);margin:11px 4px;line-height:1.6}\n.pg-scope .np-intro{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:58px 25px 70px;font-size:13px;color:var(--sub)}\n.pg-scope .np-intro>span{padding:14px;border-radius:16px;background:var(--soft);color:var(--teal);display:inline-flex}\n.pg-scope .np-intro h2{margin:10px 0 6px;font:500 23px/1.4 var(--serif);color:var(--ink)}\n.pg-scope .np-viewport{height:clamp(275px,calc(100vh - 388px),1080px);background:var(--canvas);position:relative}\n.pg-scope .np-trace{display:flex;align-items:baseline;gap:8px;color:var(--teal);padding:8px 11px;margin:2px 0 8px;background:var(--soft);border-radius:8px;font-size:12px;flex-wrap:wrap}\n.pg-scope .np-trace code{color:var(--sub);font:11px var(--mono)}\n@container pg (max-width:820px){\n .pg-scope .np-viewport{height:clamp(225px,calc(100vh - 445px),800px)}\n .pg-scope .np-tabs{width:100%}\n .pg-scope .np-actions .pg-grow{display:none}\n}\n";
+
+  // modules/portals.css
   var portals_default = '.ptl-desk {\n  --ptl-work: color-mix(in srgb, var(--canvas) 80%, var(--line));\n  --ptl-hover: color-mix(in srgb, var(--paper) 45%, var(--soft));\n  container: portals / inline-size;\n  overflow: hidden;\n  color: var(--ink);\n  background: var(--paper);\n  font-size: 13px;\n  line-height: 1.5;\n  text-align: left;\n}\n.ptl-desk.pg-card { padding: 0; }\n.ptl-desk * { box-sizing: border-box; min-width: 0; }\n.ptl-desk :is(h3, h4, p, ol) { margin: 0; padding: 0; }\n.ptl-desk h3 { font-size: 19px; font-weight: 650; }\n.ptl-desk :is(button, input, textarea, select) { font: inherit; }\n.ptl-desk button:where(:not(.pg-btn)) { color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }\n.ptl-desk :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }\n.ptl-desk .pg-btn { white-space: nowrap; flex-shrink: 0; }\n.ptl-desk .pg-btn:disabled { opacity: .48; cursor: default; }\n.ptl-desk .pg-input { width: 100%; }\n.ptl-desk select.pg-input { width: auto; max-width: 190px; cursor: pointer; }\n.ptl-desk .pg-btn[aria-pressed="true"] { color: var(--teal); border-color: transparent; background: var(--soft); }\n.ptl-row, .ptl-strip, .ptl-tabs, .ptl-tab, .ptl-address, .ptl-note, .ptl-entry, .ptl-owner, .ptl-tab > button, .ptl-entry > button {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.ptl-row { flex-wrap: wrap; }\n.ptl-spacer { flex: 1; }\n.ptl-truncate { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }\n.ptl-small, .ptl-note, .ptl-no-tabs { font-size: 12px; color: var(--sub); }\n.ptl-note { padding: 14px 22px; border-top: 1px solid var(--line); }\n.ptl-desk svg { flex-shrink: 0; }\n.ptl-strip { background: var(--ptl-work); padding: 5px 12px 0; gap: 5px; }\n.ptl-strip > .pg-btn, .ptl-strip > .ptl-tool { margin-bottom: 5px; }\n.ptl-tabs { position: relative; overflow-x: auto; gap: 3px; scrollbar-width: thin; }\n.ptl-no-tabs { padding: 8px; }\n.ptl-tab { flex: 0 0 auto; height: 39px; padding: 0 5px 0 10px; border-radius: 9px 9px 0 0; gap: 4px; color: var(--sub); }\n.ptl-tab:not(.ptl-current):hover { background: var(--canvas); }\n.ptl-current { background: var(--paper); color: var(--ink); }\n.ptl-tab > [data-ptl="switch"] { width: 120px; height: 100%; gap: 6px; }\n.ptl-tab .ptl-symbol { width: 18px; height: 18px; background: transparent; }\n.ptl-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--amber); }\n.ptl-desk .ptl-tool { display: inline-grid; place-items: center; width: 27px; height: 27px; border-radius: 6px; color: var(--sub); flex-shrink: 0; }\n.ptl-desk .ptl-tool:hover { background: var(--ptl-work); color: var(--ink); }\n.ptl-desk [data-ptl="favorite"][aria-pressed="true"] { color: #ae721c; }\n.ptl-desk [data-ptl="favorite"][aria-pressed="true"] svg { fill: #f4c462; }\n.ptl-address { padding: 9px 18px; color: var(--sub); border-bottom: 1px solid var(--line); min-height: 47px; }\n.ptl-address > svg { color: var(--teal); }\n.ptl-address .ptl-truncate { flex: 1; font: 12px var(--mono); }\n.ptl-local { padding-left: 12px; border-left: 1px solid var(--line); color: var(--teal); font-size: 12px; white-space: nowrap; }\n.ptl-library { padding: 22px clamp(16px, 3cqi, 44px) 0; }\n.ptl-library .ptl-note { margin-top: 23px; padding-inline: 0; }\n.ptl-title { gap: 15px; }\n.ptl-filters { margin: 17px 0 22px; }\n.ptl-search { position: relative; display: block; flex: 0 1 340px; min-width: 152px; }\n.ptl-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--sub); pointer-events: none; }\n.ptl-search input.pg-input { padding-left: 32px; }\n.ptl-group + .ptl-group { margin-top: 21px; }\n.ptl-group h4 { margin-bottom: 9px; font-size: 13px; font-weight: 600; color: var(--sub); }\n.ptl-group h4 span { margin-left: 6px; font-size: 12px; font-weight: 450; color: var(--muted); }\n.ptl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; }\n.ptl-entry { border-radius: 9px; padding-right: 9px; background: var(--canvas); gap: 1px; }\n.ptl-entry:hover, .ptl-entry:focus-within { background: var(--ptl-hover); }\n.ptl-entry > [data-ptl="open"] { flex: 1; gap: 13px; text-align: left; padding: 15px; padding-right: 5px; border-radius: 9px; }\n.ptl-symbol { width: 38px; height: 38px; display: inline-grid; place-items: center; border-radius: 11px; flex-shrink: 0; }\n.ptl-jade { color: #147568; background: #d7eee8; }\n.ptl-blue { color: #306a9c; background: #ddebfa; }\n.ptl-indigo { color: #4c589e; background: #e5e9fb; }\n.ptl-ochre { color: #9a5a14; background: #faead4; }\n.ptl-violet { color: #7352a5; background: #eee6fb; }\n.ptl-desc strong { font-size: 14px; font-weight: 600; }\n.ptl-desc small { font-size: 12px; color: var(--sub); margin-top: 2px; }\n.ptl-blank { min-height: 190px; color: var(--sub); display: grid; place-content: center; justify-items: center; gap: 12px; }\n.ptl-editor { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--canvas); }\n.ptl-edit-fields { display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; }\n.ptl-desk :is(.ptl-edit-fields, .ptl-form) > label { display: grid; gap: 6px; color: var(--sub); }\n.ptl-error { color: var(--red); }\n.ptl-error:empty { display: none; }\n.ptl-site { padding: 18px 22px 13px; gap: 12px; }\n.ptl-site h3 { font-size: 17px; overflow-wrap: anywhere; }\n.ptl-control-row { padding: 0 22px 14px; }\n.ptl-owner { gap: 6px; font-weight: 550; color: var(--teal); padding-right: 5px; }\n.ptl-owner[data-ptl-owner="human"] { color: var(--ink); }\n.ptl-warn { padding: 10px 22px; color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, var(--paper)); }\n.ptl-main { display: grid; grid-template-columns: minmax(180px, 22%) minmax(265px, 1fr) minmax(208px, 26%); border-top: 1px solid var(--line); }\n.ptl-sidebar { padding: 18px 12px; border-right: 1px solid var(--line); }\n.ptl-sidebar .ptl-search { min-width: 0; }\n.ptl-sidebar > div { display: grid; gap: 4px; margin-top: 10px; max-height: 425px; overflow-y: auto; }\n.ptl-sidebar [data-ptl="select"] { display: grid; gap: 3px; padding: 9px 11px; width: 100%; text-align: left; border-radius: 7px; }\n.ptl-sidebar [data-ptl="select"]:hover { background: var(--canvas); }\n.ptl-sidebar [data-ptl="select"][aria-pressed="true"] { background: var(--soft); color: var(--teal); }\n.ptl-issue-id { font: 12px var(--mono); color: var(--sub); }\n.ptl-form { display: grid; align-content: start; gap: 15px; padding: 16px clamp(14px, 2cqi, 30px) 23px; }\n.ptl-item { color: var(--sub); font-size: 12px; overflow-wrap: anywhere; }\n.ptl-form select.pg-input { max-width: none; width: 100%; }\n.ptl-form textarea.pg-input { min-height: 132px; resize: vertical; line-height: 1.65; }\n.ptl-snapshot { display: grid; gap: 5px; overflow-wrap: anywhere; }\n.ptl-snapshot span, .ptl-snapshot p { color: var(--sub); }\n.ptl-snapshot strong { font-size: 17px; }\n.ptl-aside { background: var(--canvas); border-left: 1px solid var(--line); }\n.ptl-assist, .ptl-history { padding: 19px clamp(12px, 1.6cqi, 22px); }\n.ptl-assist .ptl-row { color: var(--teal); }\n.ptl-assist p { color: var(--sub); font-size: 12px; margin: 9px 0 13px; line-height: 1.7; overflow-wrap: anywhere; }\n.ptl-history { border-top: 1px solid var(--line); }\n.ptl-history ol { margin-top: 12px; max-height: 225px; overflow-y: auto; display: grid; gap: 12px; }\n.ptl-history li { font-size: 12px; line-height: 1.6; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 10px; color: var(--sub); overflow-wrap: anywhere; }\n.ptl-history time { font: 11px var(--mono); color: var(--muted); }\n@container portals (max-width: 890px) {\n  .ptl-grid { gap: 9px; }\n  .ptl-entry > [data-ptl="open"] { padding: 12px 2px 12px 10px; gap: 9px; }\n  .ptl-entry .ptl-symbol { width: 33px; height: 33px; border-radius: 9px; }\n  .ptl-filters .ptl-search { flex: 1 1 165px; }\n  .ptl-main { grid-template-columns: minmax(173px, 25%) minmax(0, 1fr); }\n  .ptl-aside { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1.4fr; border: 0; border-top: 1px solid var(--line); }\n  .ptl-history { border: 0; border-left: 1px solid var(--line); }\n  .ptl-history ol { max-height: 126px; }\n}\n@container portals (max-width: 640px) {\n  .ptl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n  .ptl-edit-fields, .ptl-main, .ptl-aside { grid-template-columns: minmax(0, 1fr); }\n  .ptl-sidebar { border-right: 0; border-bottom: 1px solid var(--line); }\n  .ptl-sidebar > div { max-height: 138px; }\n  .ptl-history { border-left: 0; border-top: 1px solid var(--line); }\n}\n@container portals (max-width: 440px) {\n  .ptl-grid { grid-template-columns: minmax(0, 1fr); }\n  .ptl-library, .ptl-site, .ptl-control-row, .ptl-note { padding-inline: 12px; }\n  .ptl-title, .ptl-site { gap: 7px; }\n  .ptl-desk select.pg-input { max-width: 125px; }\n}\n.ptl-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}\n.ptl-actions .pg-btn{font-size:12px;min-height:32px;padding-inline:9px}\n.ptl-strip>.ptl-small{padding-inline:10px}\n';
 
-  // paymentgo/modules/cases.css
+  // modules/cases.css
   var cases_default = `.cse-root {
   color: var(--ink);
   font-size: 13px;
@@ -6273,6 +6711,12 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
 .cse-inset .cse-field { margin-bottom: 10px; }
 .cse-check { margin-top: 9px; cursor: pointer; }
 .cse-check input { margin: 0; accent-color: var(--teal); }
+.cse-review summary { color: var(--teal); font-weight: 550; cursor: pointer; }
+.cse-review > :not(summary) { margin-top: 10px; }
+.cse-review .cse-axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 10px; font-size: 12px; }
+.cse-review [data-cse-verdict] { padding: 10px 12px; background: var(--paper); border-radius: 6px; }
+.cse-review code { display: block; margin-top: 5px; color: var(--sub); font: 12px/1.6 var(--mono); white-space: pre-wrap; }
+.cse-review details { border-top: 1px solid var(--line); padding-top: 10px; }
 .cse-empty { min-height: 230px; display: flex; align-items: center; justify-content: center; flex-direction: column; padding: 20px; gap: 10px; color: var(--sub); }
 .cse-empty:only-child { grid-column: 1 / -1; }
 .cse-tree, .cse-tree ul { list-style: none; padding: 0; }
@@ -6313,35 +6757,35 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
 }
 `;
 
-  // paymentgo/modules/ops.css
+  // modules/ops.css
   var ops_default = ".ops-root {\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.55;\n  min-width: 0;\n  container: ops / inline-size;\n}\n.ops-root :is(button, summary):focus-visible {\n  outline: 2px solid var(--teal);\n  outline-offset: 2px;\n}\n.ops-root :is(button, summary) { cursor: pointer; }\n.ops-root button:disabled { opacity: .48; cursor: not-allowed; }\n.ops-nav, .ops-panes, .ops-tools, .ops-mode, .ops-actions, .ops-compose, .ops-bot-head,\n.ops-group h3, .ops-bot, .ops-model-head, .ops-builder-head, .ops-builder-head h3,\n.ops-model-head h3, .ops-history li, .ops-answer, .ops-runs summary, .ops-preview > div,\n.ops-note, .ops-disconnected, .ops-count {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.ops-nav, .ops-panes {\n  border-bottom: 1px solid var(--line);\n  gap: 24px;\n}\n.ops-nav { margin-bottom: 18px; }\n.ops-nav > .pg-btn { margin-left: auto; }\n.ops-nav [data-ops-tab], .ops-panes button, .ops-bot, .ops-text, .ops-answer button {\n  appearance: none;\n  background: none;\n  border: 0;\n  color: var(--sub);\n  font: inherit;\n  padding: 0;\n}\n.ops-nav [data-ops-tab], .ops-panes button {\n  font-weight: 550;\n  padding: 10px 1px;\n  border-bottom: 2px solid transparent;\n  margin-bottom: -1px;\n}\n.ops-nav [data-ops-tab] { font-size: 14px; }\n.ops-nav [aria-pressed=true], .ops-panes [aria-pressed=true] {\n  color: var(--teal);\n  border-color: var(--teal);\n}\n.ops-nav [data-ops-tab]:hover, .ops-panes button:hover, .ops-text { color: var(--teal); }\n.ops-panes button span { font: 12px var(--mono); margin-left: 4px; }\n.ops-live, .ops-detail, .ops-roster, .ops-bot-info, .ops-builder, .ops-history li > div { min-width: 0; }\n.ops-tools, .ops-mode, .ops-actions, .ops-bot-head, .ops-builder-head { flex-wrap: wrap; }\n.ops-mode { color: var(--sub); margin-right: auto; font-size: 12px; gap: 6px; }\n.ops-mode :is(strong, svg) { color: var(--teal); }\n.ops-tools { margin-bottom: 14px; }\n.ops-status, .ops-version, .ops-dot { flex: none; }\n.ops-status {\n  display: inline-flex;\n  align-items: center;\n  color: var(--sub);\n  background: var(--canvas);\n  white-space: nowrap;\n  font-size: 12px;\n  font-weight: 500;\n  padding: 1px 7px;\n  border-radius: 5px;\n}\n.ops-status.ops-good { background: var(--soft); color: var(--teal); }\n.ops-status.ops-warn, .ops-disconnected {\n  background: color-mix(in srgb, var(--amber) 9%, var(--paper));\n  color: var(--amber);\n}\n.ops-disconnected { margin: 0 0 14px; padding: 8px 12px; border-radius: 8px; }\n.ops-work.pg-card, .ops-builder.pg-card, .ops-models.pg-card { padding: 0; overflow: hidden; }\n.ops-work { display: grid; grid-template-columns: clamp(212px, 25%, 310px) minmax(0, 1fr); }\n.ops-roster { border-right: 1px solid var(--line); padding: 14px 10px 22px; }\n.ops-group + .ops-group { margin-top: 22px; }\n.ops-group h3, .ops-detail h3, .ops-model-head h3, .ops-builder-head h3 {\n  font-size: 15px;\n  font-weight: 600;\n  margin: 0;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n.ops-group h3 { padding: 4px 10px 9px; font-size: 13px; }\n.ops-group h3 > svg, .ops-model-head h3 > svg, .ops-builder-head h3 > svg { color: var(--teal); }\n.ops-group h3 > span:first-of-type { color: var(--muted); font: 12px var(--mono); }\n.ops-group .ops-status, .ops-bot .ops-dot, .ops-bot-head .pg-btn, .ops-history li > :last-child { margin-left: auto; }\n.ops-bot {\n  width: 100%;\n  text-align: left;\n  padding: 10px;\n  border-radius: 8px;\n  margin-top: 3px;\n}\n.ops-bot:hover, .ops-runs summary:hover { background: var(--canvas); }\n.ops-bot[aria-pressed=true] { background: var(--soft); color: var(--teal); }\n.ops-stamp {\n  display: grid;\n  place-items: center;\n  width: 31px;\n  height: 31px;\n  flex: none;\n  border: 1px solid var(--line);\n  border-radius: 9px;\n  background: var(--paper);\n}\n.ops-bot-info strong, .ops-bot-info small {\n  display: block;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.ops-bot-info strong { font-weight: 550; color: var(--ink); }\n.ops-bot[aria-pressed=true] strong { color: var(--teal); }\n.ops-bot-info small, .ops-history small, .ops-builder-head small { color: var(--sub); font-size: 12px; }\n.ops-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }\n.ops-dot.ops-active { background: var(--green); }\n.ops-summary { padding: 19px 22px 12px; }\n.ops-bot-head h3 { font-size: 17px; }\n.ops-version { color: var(--sub); font: 12px var(--mono); }\n.ops-bot-head .ops-version { margin-left: 4px; }\n.ops-config {\n  display: grid;\n  grid-template-columns: 72px 1fr;\n  gap: 6px 12px;\n  margin: 15px 0 19px;\n  align-items: baseline;\n}\n.ops-config dt { color: var(--sub); }\n.ops-config dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }\n.ops-text { text-align: left; }\n.ops-text svg { vertical-align: middle; }\n.ops-text:hover { text-decoration: underline; }\n.ops-note {\n  font-size: 12px;\n  color: var(--sub);\n  line-height: 1.55;\n  margin: 10px 0;\n}\n.ops-note svg, .ops-disconnected svg { flex: none; }\n.ops-note.ops-warn { color: var(--amber); }\n.ops-panes, .ops-runs, .ops-history, .ops-chat { margin: 0 22px; }\n.ops-runs, .ops-history { padding: 0 0 12px; list-style: none; }\n.ops-runs li, .ops-history li { border-bottom: 1px solid var(--line); }\n.ops-runs li:last-child, .ops-history li:last-child { border: 0; }\n.ops-runs summary {\n  padding: 12px 4px;\n  list-style: none;\n  font-size: 12px;\n  color: var(--sub);\n  gap: 12px;\n  flex-wrap: wrap;\n}\n.ops-runs summary::-webkit-details-marker { display: none; }\n.ops-runs summary time { font-family: var(--mono); }\n.ops-run-route { margin-left: auto; }\n.ops-runs details[open] summary > svg { transform: rotate(180deg); }\n.ops-record { padding: 0 4px 16px; }\n.ops-run-meta, .ops-preview > div { font-size: 12px; color: var(--sub); }\n.ops-preview {\n  margin-top: 8px;\n  padding: 10px 14px;\n  border-left: 2px solid var(--teal);\n  background: var(--canvas);\n  border-radius: 0 8px 8px 0;\n  overflow-wrap: anywhere;\n}\n.ops-preview p { margin: 5px 0 0; }\n.ops-empty {\n  display: grid;\n  justify-items: center;\n  gap: 6px;\n  padding: 30px 16px 36px;\n  text-align: center;\n  color: var(--sub);\n  font-size: 12px;\n}\n.ops-empty strong { color: var(--ink); font-size: 13px; font-weight: 550; }\n.ops-history li { gap: 14px; padding: 16px 0; overflow-wrap: anywhere; }\n.ops-history p { margin: 3px 0; }\n.ops-history button { flex: none; }\n.ops-chat { padding: 6px 0 20px; }\n.ops-compose { margin-top: 12px; }\n.ops-compose .pg-input { flex: 1; min-width: 0; }\n.ops-compose .pg-btn { flex: none; }\n.ops-turns { max-height: 280px; overflow: auto; margin-bottom: 10px; }\n.ops-say, .ops-answer button {\n  display: block;\n  width: fit-content;\n  border-radius: 9px;\n  background: var(--canvas);\n  overflow-wrap: anywhere;\n  padding: 9px 13px;\n  margin: 8px 0;\n  max-width: 90%;\n}\n.ops-say.ops-mine, .ops-answer button { margin-left: auto; color: var(--teal); background: var(--soft); }\n.ops-builder-head, .ops-model-head { border-bottom: 1px solid var(--line); padding: 14px 20px; }\n.ops-builder-head small { margin-left: auto; }\n.ops-dialog { max-width: 770px; margin: 0 auto; padding: 10px 22px 26px; }\n.ops-dialog .ops-actions { margin-top: 14px; }\n.ops-dialog .ops-choice { height: auto; white-space: normal; overflow-wrap: anywhere; text-align: left; }\n.ops-answer { justify-content: space-between; gap: 12px; }\n.ops-answer span { color: var(--sub); flex: none; }\n.ops-answer button { padding: 5px 10px; text-align: left; margin: 4px 0; max-width: 59%; }\n.ops-answer button svg { vertical-align: middle; margin-left: 4px; }\n.ops-answer button:hover { box-shadow: inset 0 0 0 1px var(--teal); }\n.ops-models + .ops-models { margin-top: 16px; }\n.ops-models .ops-note { padding: 0 20px; margin: 14px 0; }\n.ops-table-wrap { overflow-x: auto; }\n.ops-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }\n.ops-table :is(th, td) { text-align: right; padding: 14px 20px; border-bottom: 1px solid var(--line); white-space: nowrap; }\n.ops-table thead th { font-size: 12px; color: var(--sub); font-weight: 500; background: var(--canvas); padding-block: 9px; }\n.ops-table th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 98px; }\n.ops-table tbody th { font-weight: 550; }\n.ops-table tbody td { font-family: var(--mono); }\n.ops-table tbody :is(button, .ops-status) { font-family: inherit; font-size: 12px; }\n.ops-table tbody button { margin: -4px -8px; }\n.ops-count { justify-content: flex-end; gap: 12px; }\n.ops-count meter { width: 62px; height: 10px; }\n.ops-count meter::-webkit-meter-bar { background: var(--line); border: none; border-radius: 5px; }\n.ops-count meter::-webkit-meter-optimum-value { background: var(--teal); border-radius: 5px; }\n@container ops (max-width: 850px) {\n  .ops-summary { padding: 15px 16px 9px; }\n  .ops-panes, .ops-runs, .ops-history, .ops-chat { margin-inline: 16px; }\n  .ops-runs summary { gap: 8px; }\n  .ops-table :is(th, td) { padding-inline: 11px; }\n  .ops-count meter { width: 34px; }\n  .ops-config { grid-template-columns: 64px 1fr; }\n  .ops-actions { gap: 6px; }\n}\n@container ops (max-width: 680px) {\n  .ops-work { grid-template-columns: minmax(0, 1fr); }\n  .ops-roster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; border-right: 0; border-bottom: 1px solid var(--line); }\n  .ops-group + .ops-group { margin-top: 0; }\n  .ops-mode { width: 100%; }\n  .ops-nav, .ops-panes { gap: 14px; flex-wrap: wrap; }\n  .ops-answer { display: block; }\n  .ops-answer button { max-width: 92%; margin-left: auto; }\n  .ops-group, .ops-bot { min-width: 0; }\n  .ops-count meter { display: none; }\n}\n@container ops (max-width: 430px) {\n  .ops-nav > .pg-btn { margin-left: 0; margin-bottom: 6px; }\n  .ops-bot .ops-stamp, .ops-group h3 > svg { display: none; }\n  .ops-group h3, .ops-bot { padding-inline: 6px; gap: 5px; }\n  .ops-config { grid-template-columns: 1fr; gap: 2px; }\n  .ops-config dd { margin-bottom: 6px; }\n  .ops-history li { flex-wrap: wrap; }\n}\n";
 
-  // paymentgo/modules/studio.css
+  // modules/studio.css
   var studio_default = '.std-root.pg-card {\n  container: std-work / inline-size;\n  padding: 0;\n  color: var(--ink);\n  background: var(--paper);\n  overflow: hidden;\n  font-size: 13px;\n  line-height: 1.55;\n}\n.std-root *, .std-root *::before, .std-root *::after { box-sizing: border-box; }\n.std-root :is(button, select, summary) { cursor: pointer; }\n.std-root :is(button, select):disabled { cursor: default; opacity: .55; }\n.std-root :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }\n.std-root :is(h3, h4, p, ul) { margin: 0; }\n.std-root p { color: var(--sub); line-height: 1.75; }\n.std-root select { color: inherit; background: transparent; font: inherit; border: none; min-width: 0; text-overflow: ellipsis; }\n.std-toolbar, .std-requirement, .std-bed-top, .std-version, .std-modes, .std-hint, .std-intro,\n.std-actions, .std-tabs, .std-footnote, .std-attachment, .std-roles, .std-prompt, .std-create .std-tick {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.std-toolbar { padding: 13px 18px; border-bottom: 1px solid var(--line); }\n.std-toolbar .pg-btn { flex: none; }\n.std-requirement { min-width: 0; font-size: 14px; font-weight: 600; }\n.std-requirement > svg { color: var(--teal); flex: none; }\n.std-requirement select { max-width: 380px; padding: 6px 1px; }\n.std-spacer { flex: 1; }\n.std-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 42%, 465px); }\n.std-bed {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  background-color: #edf2f5;\n  background-image: radial-gradient(#cdd8df 0.75px, transparent 0.95px);\n  background-size: 15px 15px;\n}\n.std-bed-top { padding: 17px 19px 0; justify-content: space-between; gap: 10px; }\n.std-modes, .std-version {\n  border: 1px solid #d6dfe6;\n  border-radius: 9px;\n  background: #fffffff0;\n  padding: 3px;\n  gap: 2px;\n  font-size: 12px;\n}\n.std-modes .pg-btn.std-mode {\n  color: #526477;\n  font-size: 12px;\n  padding: 6px 13px;\n  line-height: 16px;\n  height: 28px;\n  min-height: 0;\n  border: none;\n  border-radius: 6px;\n  background: transparent;\n  box-shadow: none;\n}\n.std-modes .std-mode[aria-pressed=true] { color: #fff; background: #263d50; }\n.std-modes .std-mode[aria-pressed=false]:hover { background: #eff3f6; }\n.std-version { gap: 5px; padding: 0 7px 0 10px; height: 36px; color: #354e60; }\n.std-version select { font-family: var(--mono); font-weight: 600; padding: 5px 1px; min-width: 39px; }\n.std-device { display: grid; place-items: center; flex: 1; padding: 25px 12px 19px; }\n.std-hint { justify-content: center; gap: 6px; color: #516576; font-size: 12px; padding: 0 10px 19px; }\n.std-phone {\n  width: 278px;\n  max-width: 100%;\n  border-radius: 37px;\n  border: 1px solid #455161;\n  box-sizing: border-box;\n  padding: 7px;\n  color: #16253b;\n  background: #142131;\n  box-shadow: inset 0 0 0 2px #596878, inset 0 0 0 3px #101825, 0 12px 24px -9px #1d3b5b47, 0 4px 7px -4px #1d3b5b55;\n}\n.std-display {\n  border-radius: 29px;\n  background: #f6f8fa;\n  min-height: 465px;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  color-scheme: light;\n  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;\n}\n.std-system { height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 19px; font-size: 11px; font-weight: 700; color: #111821; position: relative; }\n.std-system i { background: #101825; width: 60px; height: 17px; border-radius: 15px; position: absolute; left: calc(50% - 30px); }\n.std-mobile-head { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 16px 12px; font-size: 19px; font-weight: 700; }\n.std-mobile-head span { color: #64728a; font-size: 10px; font-weight: 500; }\n.std-feature { position: relative; margin: 0 11px; box-shadow: 0 3px 13px #132a490f; border-radius: 17px; overflow: hidden; background: white; }\n.std-feature .std-landscape { display: block; width: 100%; height: 197px; }\n.std-first { position: absolute; left: 12px; top: 12px; border: 1px solid #ffffff52; background: #17244166; border-radius: 5px; font-weight: 500; font-size: 10px; padding: 2px 7px; color: white; }\n.std-copy { padding: 13px; overflow-wrap: anywhere; }\n.std-copy h3 { color: #182945; font-size: 17px; font-weight: 700; line-height: 1.4; }\n.std-copy p { color: #566579; font-size: 11px; line-height: 1.6; margin-top: 4px; }\n.std-call { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 5px; margin-top: 16px; }\n.std-tagline { display: flex; align-items: center; gap: 4px; font-size: 10px; color: #586a84; }\n.std-cta {\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n  justify-content: center;\n  margin-left: auto;\n  border-radius: 20px;\n  min-width: 75px;\n  padding: 8px 11px;\n  line-height: 16px;\n  color: white;\n  background: #315ec7;\n  border: 0;\n  font-size: 12px;\n  font-weight: 600;\n}\n.std-cta:hover { filter: brightness(.93); }\n.std-cta:active { transform: translateY(1px); }\n.std-phone[data-std-screen="reserved"] .std-cta { background: #e6f4ed; color: #1b6f55; }\n.std-phone[data-std-screen="released"] .std-cta { background: #245ca6; }\n.std-mobile-pager { margin: 18px 0 16px; display: flex; justify-content: center; gap: 5px; }\n.std-mobile-pager > * { height: 4px; width: 4px; background: #c9d3dd; border-radius: 4px; }\n.std-mobile-pager b { width: 15px; background: #4763a4; }\n.std-home { margin: auto auto 8px; background: #111928; width: 85px; height: 4px; border-radius: 4px; }\n.std-panel { min-width: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column; }\n.std-tabs { border-bottom: 1px solid var(--line); gap: 0; padding: 0 13px; }\n.std-tabs .pg-btn.quiet {\n  position: relative;\n  flex: 1;\n  border: none;\n  border-radius: 0;\n  box-shadow: none;\n  padding: 0 6px;\n  height: 52px;\n  background: transparent;\n  color: var(--sub);\n  font-weight: 500;\n  white-space: nowrap;\n}\n.std-tabs .pg-btn.quiet:is([aria-pressed=true], :hover) { color: var(--teal); font-weight: 600; }\n.std-tabs .pg-btn[aria-pressed=true]::after { content: ""; height: 2px; background: currentColor; position: absolute; bottom: -1px; left: 12%; right: 12%; }\n.std-tabs i { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }\n.std-content, .std-create { display: flex; flex-direction: column; padding: 22px; gap: 18px; flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.std-intro { font-size: 14px; }\n.std-intro > svg { color: var(--teal); flex: none; }\n.std-local { margin-left: auto; flex: none; font-weight: 500; color: var(--teal); font-size: 11px; background: var(--soft); padding: 3px 8px; border-radius: 5px; }\n.std-exchange { display: flex; flex-direction: column; gap: 15px; }\n.std-speech { align-self: end; max-width: 88%; border-radius: 12px 12px 3px 12px; padding: 12px 15px; background: var(--soft); line-height: 1.75; }\n.std-compose { margin: auto 0 0; }\n.std-suggestions { margin-bottom: 11px; }\n.std-suggestions .pg-btn.std-suggest { color: var(--teal); background: transparent; font-weight: 500; border-radius: 15px; font-size: 12px; padding: 6px 11px; line-height: 1.4; white-space: normal; height: auto; text-align: left; }\n.std-suggestions .pg-btn.std-suggest:hover { border-color: var(--teal); background: var(--soft); }\n.std-prompt { padding: 7px; border: 1px solid var(--line); border-radius: 10px; gap: 5px; }\n.std-prompt:focus-within { border-color: var(--teal); }\n.std-prompt input { flex: 1; min-width: 0; color: inherit; font: inherit; border: none; outline: none; padding-left: 6px; background: transparent; }\n.std-prompt .pg-btn { padding: 0; width: 32px; height: 32px; flex: none; }\n.std-content p.std-error { margin-top: 8px; color: var(--red); }\n.std-manual { margin-top: 13px; }\n.std-content summary { color: var(--sub); font-size: 12px; }\n.std-content summary:hover { color: var(--teal); }\n.std-past[open] { max-height: 155px; overflow: auto; }\n.std-past p { font-size: 12px; margin: 8px 0 0; }\n.std-manual form, .std-reply { display: grid; gap: 13px; margin-top: 13px; }\n.std-content label, .std-create label { font-size: 12px; font-weight: 500; color: var(--sub); }\n.std-root .pg-input { display: block; margin-top: 6px; width: 100%; min-height: 34px; color: var(--ink); font-size: 13px; font-weight: 400; background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; }\n.std-root textarea.pg-input { line-height: 1.7; min-height: 68px; height: auto; resize: vertical; }\n.std-bottom { border-top: 1px solid var(--line); padding-top: 14px; }\n.std-footnote { justify-content: space-between; color: var(--sub); font-size: 12px; margin-bottom: 10px; min-height: 26px; }\n.std-footnote .pg-btn.quiet { padding: 2px 0; min-height: 0; height: auto; font-size: 12px; }\n.std-actions { margin-top: auto; flex-wrap: wrap; justify-content: flex-end; }\n.std-bottom .std-actions .pg-btn { flex: 1; }\n.std-diff { display: grid; gap: 10px; }\n.std-diff div { display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); padding: 6px 0 11px; }\n.std-diff span { color: var(--sub); min-width: 84px; }\n.std-diff b { font-weight: 500; }\n.std-prd { gap: 14px; }\n.std-prd h4 { color: var(--ink); margin-bottom: 5px; font-size: 13px; }\n.std-content ul { padding-left: 18px; color: var(--sub); line-height: 1.8; }\n.std-rule { padding-left: 11px; border-left: 2px solid var(--line); font-size: 12px; margin-top: 8px; }\n.std-rule strong { font-weight: 500; }\n.std-options { display: grid; gap: 12px; }\n.std-options .pg-btn { justify-content: flex-start; align-items: center; gap: 14px; white-space: normal; height: auto; padding: 14px 16px; text-align: left; }\n.std-options .pg-btn:hover { background: var(--soft); }\n.std-options .pg-btn svg { color: var(--teal); flex: none; }\n.std-options small { display: block; color: var(--sub); font-size: 12px; margin-top: 5px; font-weight: 400; }\n.std-attachment { color: var(--sub); font-size: 12px; }\n.std-attachment .pg-btn { margin-left: auto; }\n.std-record { color: var(--sub); margin-left: auto; font-size: 12px; max-width: 65%; }\n.std-roles { gap: 5px; }\n.std-roles .pg-btn { font-size: 12px; padding: 5px 9px; }\n.std-roles .pg-btn[aria-pressed=true] { color: var(--teal); background: var(--soft); border-color: transparent; }\n.std-roles span { margin-left: auto; font-size: 12px; color: var(--sub); }\n.std-invitation { padding: 15px; background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; }\n.std-invitation p { font-size: 12px; margin-top: 5px; }\n.std-message { margin: 14px 0; white-space: pre-wrap; }\n.std-invitation .std-attachment { border-top: 1px solid var(--line); padding-top: 8px; }\n.std-reply { margin-top: 0; }\n.std-result ul { margin: 9px 0 15px; font-size: 12px; }\n.std-create { width: min(100%, 510px); margin: 22px auto; }\n.std-create h3, .std-empty h3 { font-size: 17px; color: var(--ink); }\n.std-create .std-tick input { accent-color: var(--teal); }\n.std-empty { min-height: 360px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 35px 20px; gap: 12px; }\n.std-empty > svg { color: var(--teal); }\n.std-empty p { max-width: 310px; margin-bottom: 6px; }\n@container std-work (max-width: 850px) {\n  .std-layout { grid-template-columns: minmax(0, 1fr) 46%; }\n  .std-toolbar { padding: 11px 12px; gap: 6px; }\n  .std-toolbar .pg-btn { font-size: 12px; padding-inline: 9px; }\n  .std-content { padding: 18px 16px; }\n  .std-bed-top { padding: 14px 12px 0; }\n  .std-modes .pg-btn.std-mode { padding-inline: 9px; }\n  .std-tabs { padding: 0 6px; }\n  .std-tabs .pg-btn.quiet { font-size: 12px; }\n}\n@container std-work (max-width: 660px) {\n  .std-layout { grid-template-columns: minmax(0, 1fr); }\n  .std-panel { border-left: none; border-top: 1px solid var(--line); }\n  .std-toolbar { flex-wrap: wrap; }\n  .std-requirement { width: 100%; }\n  .std-bed-top { justify-content: center; flex-wrap: wrap; }\n  .std-device { padding: 16px 9px; }\n}\n';
 
-  // paymentgo/modules/relay.css
+  // modules/relay.css
   var relay_default = '.rly-root {\n  container-type: inline-size;\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n}\n.rly-root h3, .rly-root p, .rly-root ol { margin: 0; }\n.rly-root h3 { font-size: 14px; font-weight: 650; }\n.rly-root p { color: var(--sub); }\n.rly-root small, .rly-root time, .rly-muted, .rly-ref, .rly-session {\n  font-size: 12px;\n  color: var(--sub);\n  line-height: 1.5;\n}\n.rly-root svg { flex-shrink: 0; }\n.rly-root button:focus-visible, .rly-root select:focus-visible {\n  outline: 2px solid var(--teal);\n  outline-offset: 3px;\n}\n.rly-line, .rly-top, .rly-session, .rly-ref, .rly-jump {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.rly-line { flex-wrap: wrap; }\n.rly-end { justify-content: flex-end; }\n.rly-top { gap: 12px; padding: 4px 2px 18px; }\n.rly-top > button { margin-left: auto; flex-shrink: 0; }\n.rly-top strong { font-size: 15px; }\n.rly-top p { margin: 3px 0 1px; }\n.rly-identity {\n  align-self: flex-start;\n  flex: 0 0 38px;\n  display: grid;\n  place-items: center;\n  height: 38px;\n  background: var(--soft);\n  color: var(--teal);\n  border-radius: 11px;\n}\n.rly-tag, .rly-count, .rly-status {\n  padding: 2px 8px;\n  border-radius: 7px;\n  background: var(--soft);\n  color: var(--teal);\n  font-size: 12px;\n}\n.rly-status {\n  margin-left: auto;\n  color: var(--amber);\n  background: var(--canvas);\n}\n.rly-received { color: var(--teal); background: var(--soft); }\n.rly-grid {\n  display: grid;\n  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);\n  align-items: start;\n  gap: 14px;\n}\n.rly-threads, .rly-side, .rly-history { min-width: 0; padding: 16px 18px; }\n.rly-threads .rly-heading, .rly-side > .rly-line:first-child, .rly-history > .rly-line {\n  justify-content: space-between;\n}\n.rly-heading { min-height: 30px; padding-bottom: 10px; }\n.rly-thread { display: grid; gap: 10px; padding: 16px 0; border-top: 1px solid var(--line); }\n.rly-thread:last-child { padding-bottom: 0; }\n.rly-jump {\n  gap: 1px;\n  padding: 3px 0;\n  border: 0;\n  background: transparent;\n  color: var(--teal);\n  font: 600 12px var(--mono);\n  cursor: pointer;\n}\n.rly-jump:hover { text-decoration: underline; }\n.rly-footer { justify-content: space-between; min-width: 0; }\n.rly-session { flex: 1 1 120px; min-width: 0; gap: 5px; white-space: nowrap; }\n.rly-session code {\n  min-width: 0;\n  font: 11px var(--mono);\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n.rly-ref { gap: 5px; }\n.rly-preview, .rly-conclusion, .rly-message {\n  display: grid;\n  gap: 6px;\n  border-radius: 8px;\n  padding: 12px;\n  background: var(--canvas);\n}\n.rly-preview { border: 1px solid var(--teal); }\n.rly-preview > span { font-size: 12px; color: var(--sub); }\n.rly-preview p, .rly-message p, .rly-conclusion p { color: var(--ink); }\n.rly-conclusion { background: var(--soft); }\n.rly-conclusion strong { color: var(--teal); }\n.rly-conclusion .rly-line, .rly-preview .rly-line { margin-top: 3px; }\n.rly-side { display: grid; gap: 12px; }\n.rly-select { display: grid; min-width: 0; gap: 6px; color: var(--sub); font-size: 12px; }\n.rly-select select { width: 100%; min-width: 0; font-size: 13px; color: var(--ink); }\n.rly-inbox { padding-top: 14px; border-top: 1px solid var(--line); }\n.rly-inbox > .rly-line { margin-bottom: 8px; }\n.rly-inbox-row { display: grid; justify-items: start; gap: 4px; }\n.rly-inbox-row + .rly-inbox-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }\n.rly-history { margin-top: 14px; }\n.rly-history > p { margin-top: 10px; }\n.rly-history ol { list-style: none; padding: 2px 0 0; }\n.rly-event {\n  display: grid;\n  grid-template-columns: 26px 1fr auto;\n  gap: 10px;\n  position: relative;\n  padding-top: 15px;\n}\n.rly-event:not(:last-child)::before {\n  content: "";\n  position: absolute;\n  left: 12px;\n  top: 40px;\n  bottom: -15px;\n  width: 1px;\n  background: var(--line);\n}\n.rly-marker {\n  display: grid;\n  place-items: center;\n  width: 26px;\n  height: 26px;\n  border-radius: 50%;\n  color: var(--teal);\n  background: var(--soft);\n}\n.rly-event[data-rly-route="held"] .rly-marker { color: var(--amber); background: var(--canvas); }\n.rly-event p { margin: 4px 0; }\n.rly-event time { font-family: var(--mono); }\n@container (max-width: 790px) {\n  .rly-grid { grid-template-columns: minmax(0, 1fr); }\n  .rly-threads, .rly-side, .rly-history { padding: 14px; }\n  .rly-top { flex-wrap: wrap; }\n  .rly-top > div:nth-child(2) { flex: 1 1 320px; }\n}\n';
 
-  // paymentgo/modules/workspace.css
+  // modules/workspace.css
   var workspace_default = '.wsp-root {\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.55;\n  overflow-wrap: anywhere;\n  container-type: inline-size;\n  --wsp-edge: color-mix(in srgb, var(--teal) 23%, var(--paper));\n}\n.wsp-root :is(p, ul, form, dl, dd) { margin: 0; }\n.wsp-root :is(b, strong) { font-weight: 610; }\n.wsp-root :is(small, .wsp-caption) { color: var(--sub); font-size: 12px; }\n.wsp-root svg { flex: none; }\n.wsp-root code, .wsp-receipts { font: 12px/1.6 var(--mono); }\n.wsp-root button:not(.pg-btn) {\n  appearance: none;\n  border: 0;\n  background: transparent;\n  font: inherit;\n  color: inherit;\n  cursor: pointer;\n  padding: 0;\n}\n.wsp-root :is(button, summary, input, select):focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }\n.wsp-heading, .wsp-heading strong, .wsp-field, .wsp-alias, .wsp-options, .wsp-link, .wsp-choice, .wsp-status {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.wsp-heading { justify-content: space-between; flex-wrap: wrap; }\n.wsp-heading strong { font-size: 15px; }\n.wsp-root > .wsp-heading { margin-bottom: 10px; }\n.wsp-heading-gap { margin-top: 26px; }\n.wsp-row {\n  display: grid;\n  grid-template-columns: 98px minmax(0, 1fr);\n  gap: 8px;\n  align-items: center;\n  min-height: 44px;\n}\n.wsp-field, .wsp-options { color: var(--sub); }\n.wsp-options { flex-wrap: wrap; }\n.wsp-root button.wsp-choice {\n  justify-content: center;\n  gap: 6px;\n  padding: 6px 11px;\n  border-radius: 8px;\n  border: 1px solid var(--line);\n  font-weight: 520;\n}\n.wsp-root button.wsp-choice:hover { border-color: var(--teal); }\n.wsp-root button.wsp-choice[aria-pressed="true"] {\n  background: var(--soft);\n  border-color: var(--wsp-edge);\n  color: var(--teal);\n}\n.wsp-alias input.pg-input { flex: 1 1 0; min-width: 0; max-width: 320px; font-size: inherit; }\n.wsp-alias button { flex: none; }\n.wsp-root .wsp-link { gap: 4px; color: var(--teal); font-weight: 530; }\n.wsp-root button.wsp-unbind { color: var(--sub); font-size: 12px; padding: 6px; }\n.wsp-root button.wsp-unbind:hover { color: var(--red); }\n.wsp-preview {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  margin-top: 12px;\n  padding: 4px 9px 4px 4px;\n  border: 1px solid var(--line);\n  background: color-mix(in srgb, var(--soft) 40%, var(--paper));\n  border-radius: 11px;\n}\n.wsp-root button.wsp-open {\n  flex: 1;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: auto minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 12px;\n  padding: 9px;\n  text-align: left;\n}\n.wsp-open small { display: block; margin-top: 2px; }\n.wsp-open:hover strong, .wsp-root button.wsp-link:hover { color: var(--teal); text-decoration: underline; }\n.wsp-phone {\n  display: grid;\n  place-items: center;\n  color: var(--teal);\n  width: 38px;\n  height: 44px;\n  border: 1px solid var(--wsp-edge);\n  border-radius: 8px;\n  background: var(--paper);\n}\n.wsp-root .wsp-caption { margin: 10px 0 0; }\n.wsp-detail { border-bottom: 1px solid var(--line); }\n.wsp-docs .wsp-detail:first-child { border-top: 1px solid var(--line); }\n.wsp-detail summary {\n  display: flex;\n  list-style: none;\n  align-items: center;\n  gap: 8px;\n  padding: 11px 2px;\n  cursor: pointer;\n}\n.wsp-detail summary::-webkit-details-marker { display: none; }\n.wsp-detail summary span { font-weight: 550; margin-right: auto; }\n.wsp-detail summary svg { color: var(--muted); }\n.wsp-detail summary:hover, .wsp-detail[open] > summary { color: var(--teal); }\n.wsp-detail[open] > summary svg { transform: rotate(90deg); }\n.wsp-content { padding: 1px 2px 14px; color: var(--sub); }\n.wsp-content b { color: var(--ink); }\n.wsp-content > * + * { margin-top: 8px; }\n.wsp-content ul { list-style: disc; padding-left: 19px; }\n.wsp-content li { margin: 4px 0; }\n.wsp-content li::marker { color: var(--teal); }\n.wsp-content ul.wsp-tree { list-style: none; padding-left: 12px; }\n.wsp-tree li { position: relative; padding: 4px 0 4px 20px; margin: 0; }\n.wsp-tree li::before {\n  content: "";\n  position: absolute;\n  left: 0;\n  top: -50%;\n  height: 100%;\n  width: 12px;\n  border: solid var(--wsp-edge);\n  border-width: 0 0 1px 1px;\n}\n.wsp-tree li:first-child::before { height: 50%; top: 0; }\n\n.wsp-notice {\n  display: flex;\n  align-items: flex-start;\n  gap: 8px;\n  margin-bottom: 20px;\n  color: var(--sub);\n  font-size: 12px;\n}\n.wsp-notice svg { margin-top: 1px; color: var(--teal); }\n.wsp-modes {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 3px;\n  margin-top: 12px;\n  padding: 3px;\n  background: var(--canvas);\n  border-radius: 10px;\n}\n.wsp-modes button[data-wsp-mode] { padding: 7px 4px; color: var(--sub); border-radius: 7px; }\n.wsp-modes button[data-wsp-mode]:hover { color: var(--teal); }\n.wsp-modes button[data-wsp-mode][aria-pressed="true"] {\n  color: var(--teal);\n  background: var(--paper);\n  font-weight: 610;\n  box-shadow: 0 1px 4px #163a4d16;\n}\n.wsp-status { gap: 5px; font-weight: 550; font-size: 12px; color: var(--amber); }\n.wsp-status[data-wsp-status="ALERT"] { color: var(--red); }\n.wsp-status[data-wsp-status="MATCH"] { color: var(--green); }\n.wsp-finding { display: grid; gap: 4px; padding: 14px 2px; border-bottom: 1px solid var(--line); color: var(--sub); }\n.wsp-finding b { color: var(--ink); font-variant-numeric: tabular-nums; }\n.wsp-cloud { margin-top: 26px; }\n.wsp-cloud select.pg-input { width: auto; max-width: 100%; font-size: 13px; cursor: pointer; padding-block: 5px; }\n.wsp-part { padding: 13px 2px; border-bottom: 1px solid var(--line); }\n.wsp-part p { margin-top: 3px; color: var(--sub); }\n.wsp-table { border-collapse: collapse; font-size: 12px; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }\n.wsp-table :is(th, td) { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; }\n.wsp-table th { background: var(--canvas); font-weight: 550; }\n.wsp-event { display: block; }\n.wsp-table :is(th, td):first-child { width: 4em; white-space: nowrap; }\n.wsp-table tr[data-wsp-mismatch] { color: var(--red); background: color-mix(in srgb, var(--red) 5%, var(--paper)); }\n.wsp-receipts {\n  display: grid;\n  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);\n  gap: 5px 12px;\n  background: var(--canvas);\n  padding: 12px;\n  border-radius: 8px;\n}\n.wsp-receipts dd { color: var(--ink); }\n.wsp-comparison td { vertical-align: top; }\n.wsp-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; margin-top: 4px; }\n@container (max-width: 430px) {\n  .wsp-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 0; }\n  .wsp-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n  .wsp-root button.wsp-open { grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }\n  .wsp-phone { display: none; }\n  .wsp-receipts { grid-template-columns: minmax(0, 1fr); }\n  .wsp-receipts dd:not(:last-child) { margin-bottom: 4px; }\n  .wsp-table :is(th, td) { padding: 5px 3px; }\n}\n';
 
-  // paymentgo/ui/monitor.css
+  // ui/monitor.css
   var monitor_default = ".pg-scope .pg-top .pg-signal {padding:0 9px;font-size:12px;min-height:28px;line-height:1.4;gap:6px;white-space:nowrap}\n.pg-scope .pg-top .pg-flag{color:var(--amber);background:var(--warnbg)}\n.pg-scope .pg-top button.pg-connect{display:flex;align-items:center;gap:7px;color:var(--sub);border-radius:6px;font-size:12px;min-height:28px;padding:0 5px}\n.pg-scope .pg-top button.pg-connect:hover{background:var(--canvas)}\n.pg-brief{width:min(660px,95%);max-height:93%;padding:18px 24px}\n.pg-brief h3{font-size:14px;margin:6px 0}\n.pg-brief header{margin-bottom:6px;color:var(--teal)}\n.pg-brief h2{color:var(--ink)}\n.pg-brief-numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;background:var(--soft);padding:13px 17px;border-radius:11px}\n.pg-brief-numbers>div{display:flex;flex-direction:column;align-items:center;gap:3px}\n.pg-brief-numbers b{font:550 23px/1.2 var(--serif);color:var(--teal)}\n.pg-brief-numbers span,.pg-brief-list p,.pg-brief-foot,.pg-service p{font-size:12px;color:var(--sub)}\n.pg-brief-list{margin:15px 0 6px}\n.pg-brief-list p,.pg-brief-foot{margin-top:8px}\n.pg-brief-list .pg-btn.quiet{min-height:28px;font-size:12px}\n.pg-scope .pg-feed-row{display:grid;align-items:center;width:100%;border-bottom:1px solid var(--rule);grid-template-columns:68px 1fr minmax(70px,32%) 14px;gap:9px;text-align:left;color:var(--sub);padding:9px 0;font-size:12px}\n.pg-feed-row b,.pg-feed-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.pg-feed-row b{color:var(--ink);font-weight:550;font-size:13px}\n.pg-feed-row span:not(.pg-code){text-align:right}\n.pg-feed-row:hover b{color:var(--teal)}\n.pg-signal-box{display:flex;align-items:center;gap:7px;flex-wrap:wrap;background:var(--warnbg);border:1px solid var(--hotline);color:var(--amber);border-radius:10px;padding:9px 12px;margin-bottom:8px}\n.pg-signal-box .pg-btn{margin-left:auto}\n.pg-service-list{margin:12px 0}\n.pg-service{padding:10px 0;border-top:1px solid var(--line)}\n.pg-service .pg-pill{font-size:11px;padding:1px 5px}\n.pg-service p{margin:4px 0 0}\n@container pg (max-width:700px){\n .pg-top .pg-connect span{display:none}\n .pg-scope .pg-top .pg-signal{padding:0 5px}\n .pg-brief{padding:13px}\n .pg-brief-numbers{padding:10px 6px}\n .pg-brief-numbers span{font-size:11px}\n}\n@container pg (max-width:450px){\n .pg-top .pg-slash,.pg-top .pg-slash+span{display:none}\n .pg-brief-numbers{grid-template-columns:repeat(2,1fr)}\n .pg-scope .pg-feed-row{grid-template-columns:56px 1fr 14px}\n .pg-feed-row span:not(.pg-code){display:none}\n}\n";
 
-  // paymentgo/modules/devices.css
+  // modules/devices.css
   var devices_default = '.pgd-root {\n  container-type: inline-size;\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n  background: var(--paper);\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  min-width: 0;\n}\n.pgd-root code { font: 12px/1.4 var(--mono); }\n.pgd-root :is(button, select) { min-width: 0; }\n.pgd-root :is(strong, b) { font-weight: 610; }\n.pgd-root :is(button, select):focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; z-index: 2; }\n.pgd-root :is(small, time) { color: var(--sub); font-size: 12px; }\n.pgd-bar, .pgd-footer, .pgd-between, .pgd-tabs, .pgd-play, .pgd-verdict, .pgd-branch { display: flex; align-items: center; gap: 8px; }\n.pgd-bar { flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line); }\n.pgd-bar select.pg-input { width: auto; max-width: min(100%, 355px); text-overflow: ellipsis; }\n.pgd-between { flex-wrap: wrap; justify-content: space-between; }\n.pgd-between > span { display: inline-flex; align-items: center; gap: 6px; }\n.pgd-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(358px, 1fr); }\n.pgd-footer { padding: 10px 16px; border-top: 1px solid var(--line); color: var(--sub); font-size: 12px; }\n.pgd-footer svg { flex: none; color: var(--teal); }\n.pgd-warning { padding: 16px; color: var(--red); }\n.pgd-canvas {\n  display: grid;\n  grid-template-rows: auto minmax(350px, 1fr) auto;\n  border-right: 1px solid var(--line);\n  background: var(--canvas);\n  padding: 14px 16px;\n  min-width: 0;\n}\n.pgd-hint { color: var(--sub); font-size: 12px; }\n.pgd-hint span:first-child { color: var(--teal); font-weight: 560; }\n.pgd-current { color: var(--sub); font-size: 12px; }\n.pgd-current code { color: var(--teal); }\n.pgd-stage { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-width: 0; padding: 9px 0; }\n.pgd-frame {\n  width: min(100%, 530px);\n  min-width: 0;\n  aspect-ratio: 1.6;\n  min-height: 232px;\n  padding: 8px;\n  background: #192632;\n  border: 1px solid #52616d;\n  border-radius: 18px;\n  box-shadow: 0 8px 17px #18253926;\n  container-type: inline-size;\n}\n.pgd-frame[data-dev-screen="phone"] {\n  width: min(100%, 172px);\n  aspect-ratio: auto;\n  height: 358px;\n  padding: 6px;\n  border-radius: 23px;\n}\n.pgd-glass {\n  display: grid;\n  grid-template-rows: auto minmax(0, 1fr) auto;\n  height: 100%;\n  padding: 0 11px;\n  border-radius: 11px;\n  background: color-mix(in srgb, var(--soft) 80%, var(--paper));\n  font-size: clamp(11px, 2.75cqi, 14px);\n  line-height: 1.35;\n}\n.pgd-mast { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; padding-block: .8em .7em; }\n.pgd-mast strong { font-size: 1.25em; letter-spacing: -.02em; }\n.pgd-mast span, .pgd-feed button > span, .pgd-feed button > small { font-size: .92em; color: var(--sub); }\n.pgd-feed {\n  display: grid;\n  grid-template-columns: 1.06fr 1fr;\n  grid-template-rows: repeat(6, minmax(0, 1fr));\n  gap: 7px;\n  min-width: 0;\n}\n.pgd-feed :is(button, .pgd-game, .pgd-transit) { min-height: 0; min-width: 0; border-radius: 9px; }\n.pgd-feed button { position: relative; }\n.pgd-feed button:is(:hover, [aria-pressed="true"]) {\n  outline: 2px solid var(--teal);\n  outline-offset: 1px;\n  z-index: 1;\n}\n.pgd-feed button[aria-pressed="true"]::after {\n  content: "";\n  position: absolute;\n  top: 4px; right: 4px;\n  height: 7px; width: 7px;\n  background: var(--teal);\n  box-shadow: 0 0 0 1px var(--paper);\n  border-radius: 50%;\n}\n.pgd-art { display: block; width: 100%; height: 100%; }\n.pgd-game {\n  grid-column: 1;\n  grid-row: 1 / span 4;\n  display: grid;\n  grid-template-rows: minmax(0, 1fr) auto;\n  background: #163453;\n  color: #fff;\n}\n.pgd-game [data-dev-hit="game"] {\n  display: flex;\n  flex-direction: column;\n  justify-content: flex-start;\n  align-items: flex-start;\n  padding: .8em .9em;\n  isolation: isolate;\n}\n.pgd-game .pgd-art { position: absolute; inset: 0; z-index: -1; border-radius: inherit; }\n.pgd-game [data-dev-hit="game"]::before {\n  content: "";\n  position: absolute;\n  inset: 0;\n  z-index: -1;\n  border-radius: inherit;\n  background: linear-gradient(90deg, #122d4ebd 0%, transparent 73%);\n}\n.pgd-game [data-dev-hit="game"] > span { color: #dceaf6; }\n.pgd-game [data-dev-hit="game"] b { font-size: 1.35em; font-family: var(--serif); }\n.pgd-game [data-dev-hit="reserve"] { margin: 4px; padding: .28em .8em; border-radius: 6px; text-align: center; }\n.pgd-transit {\n  grid-row: 5 / span 2;\n  grid-column: 1;\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  padding: 4px;\n  background: var(--paper);\n}\n.pgd-transit [data-dev-hit="service"] { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 1px 4px; align-items: center; padding: .24em; }\n.pgd-transit [data-dev-hit="service"] svg { color: var(--teal); }\n.pgd-transit [data-dev-hit="service"] small { grid-column: 1 / -1; }\n.pgd-transit [data-dev-hit="retry"] { color: var(--teal); padding: .4em; background: var(--soft); border-radius: 6px; }\n.pgd-feed [data-dev-hit^="slot-"] {\n  grid-column: 2;\n  grid-row: span 3;\n  display: grid;\n  grid-template-columns: 35% minmax(0, 1fr);\n  grid-template-rows: 1fr 1fr;\n  align-items: end;\n  gap: 3px .55em;\n  padding: .65em;\n  background: var(--paper);\n}\n.pgd-feed [data-dev-hit^="slot-"] b { align-self: start; }\n.pgd-feed [data-dev-hit^="slot-"] .pgd-art { grid-row: 1 / -1; border-radius: 5px; min-height: 0; }\n.pgd-gesture { width: 18%; height: 3px; border-radius: 2px; margin: 7px auto 5px; background: var(--muted); }\n.pgd-frame[data-dev-screen="phone"] .pgd-glass { border-radius: 17px; padding: 0 8px; }\n.pgd-frame[data-dev-screen="phone"] .pgd-feed { grid-template-columns: 100%; grid-template-rows: 1.6fr 1fr 1fr 1fr; }\n.pgd-frame[data-dev-screen="phone"] .pgd-feed > * { grid-column: 1; grid-row: auto; }\n.pgd-frame[data-dev-screen="phone"] .pgd-gesture { width: 36%; }\n.pgd-inspector { padding: 0 clamp(14px, 1.8cqi, 26px) 12px; min-width: 0; }\n.pgd-tabs { gap: clamp(12px, 2.1cqi, 25px); border-bottom: 1px solid var(--line); }\n.pgd-tabs button { min-height: 43px; border-bottom: 2px solid transparent; color: var(--sub); font-weight: 550; }\n.pgd-tabs button[aria-pressed="true"], .pgd-tabs button:hover { color: var(--teal); border-color: currentColor; }\n.pgd-play { justify-content: space-between; margin: 12px 0; flex-wrap: wrap; }\n.pgd-play select.pg-input { flex: 1 1 auto; font-size: 13px; }\n.pgd-note {\n  min-height: 56px;\n  padding: 9px 11px;\n  margin-bottom: 8px;\n  background: var(--canvas);\n  border-radius: 7px;\n  font-size: 12px;\n  color: var(--sub);\n}\n.pgd-note b { color: var(--ink); }\n.pgd-note .pgd-between { margin-bottom: 3px; }\n.pgd-verdict { font-size: 12px; color: var(--amber); gap: 4px; }\n.pgd-verdict[data-dev-verdict="ALERT"] { color: var(--red); }\n.pgd-verdict[data-dev-verdict="MATCH"] { color: var(--green); }\n.pgd-line {\n  display: grid;\n  grid-template-columns: 1.5em minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);\n  align-items: center;\n  gap: 5px;\n  padding: 4px 6px;\n  width: 100%;\n  border-radius: 6px;\n  min-height: 30px;\n  font-size: 12px;\n  font-variant-numeric: tabular-nums;\n}\n.pgd-line span:first-child, .pgd-legend { color: var(--sub); }\n.pgd-line code { display: flex; align-items: center; gap: 3px; min-width: 0; }\n.pgd-root button.pgd-line:is(:hover,[aria-pressed="true"]), .pgd-root .pgd-group button:is(:hover,[aria-pressed="true"]), .pgd-runs button:is(:hover,[aria-pressed="true"]) { background: var(--soft); color: var(--teal); }\n.pgd-line[data-dev-mismatch] code:last-child { color: var(--red); font-weight: 600; }\n.pgd-branch { padding: 14px 0 7px; }\n.pgd-group { padding: 2px 0 0 15px; margin-left: 7px; border-left: 1px solid var(--line); }\n.pgd-group > div, .pgd-group button { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 30px; }\n.pgd-group > div { color: var(--sub); font-size: 12px; }\n.pgd-group button { position: relative; display: flex; width: 100%; padding: 5px 9px; border-radius: 6px; }\n.pgd-group button::before { position: absolute; content: ""; right: 100%; top: 50%; width: 15px; height: 1px; background: var(--line); }\n.pgd-detail { margin-top: 12px; padding: 11px 12px 6px; border-radius: 8px; background: var(--canvas); }\n.pgd-detail code { color: var(--sub); }\n.pgd-detail .pg-btn.quiet { padding-left: 0; }\n.pgd-empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 340px; text-align: center; color: var(--sub); }\n.pgd-empty b { color: var(--ink); }\n.pgd-history p { margin: 13px 0 6px; color: var(--sub); font-size: 12px; }\n.pgd-runs { max-height: 353px; overflow-y: auto; }\n.pgd-runs button { display: grid; width: 100%; gap: 4px; padding: 11px 8px; border-top: 1px solid var(--line); }\n.pgd-runs code { color: var(--sub); }\n@container (max-width: 665px) {\n  .pgd-split { grid-template-columns: 1fr; }\n  .pgd-canvas { grid-template-rows: auto minmax(0, 1fr) auto; border-right: 0; border-bottom: 1px solid var(--line); }\n  .pgd-frame[data-dev-screen="tablet"] { max-width: 416px; }\n  .pgd-bar .pg-grow { display: none; }\n}\n@container (max-width: 395px) {\n  .pgd-bar, .pgd-footer, .pgd-canvas { padding: 10px; }\n  .pgd-bar select.pg-input { order: 1; flex: 1 0 100%; }\n  .pgd-frame[data-dev-screen="tablet"] { min-height: 242px; padding: 5px; }\n  .pgd-transit [data-dev-hit="service"] svg { display: none; }\n  .pgd-transit [data-dev-hit="service"] { display: flex; flex-direction: column; align-items: flex-start; }\n  .pgd-glass { padding: 0 8px; }\n  .pgd-line { grid-template-columns: 1em minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); padding-inline: 3px; }\n  .pgd-line code { font-size: 11px; }\n  .pgd-root .pgd-tabs { flex-wrap: wrap; gap: 6px; }\n}\n';
 
-  // paymentgo/modules/team.css
+  // modules/team.css
   var team_default = ".team-root {\n  display: grid;\n  gap: 14px;\n  container: team / inline-size;\n  font-size: 13px;\n  color: var(--ink);\n  line-height: 1.55;\n}\n.team-root, .team-root * { min-width: 0; }\n.team-root :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }\n.team-root :is(p, b, summary, code, pre) { overflow-wrap: anywhere; }\n.team-root :is(small, summary, .team-sub, header > span, .team-editor p) { font-size: 12px; color: var(--sub); }\n.team-root h3, .team-line, .team-lookup, .team-meta, .team-meta button, .team-deps, .team-deps button,\n.team-person, .team-selection, .team-warning, .team-node-head, .team-disclosure {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.team-root h3 { font-size: 15px; font-weight: 600; }\n.team-root h3 svg { color: var(--teal); }\n.team-roster, .team-flow, .team-evidence, .team-feedback { padding: 16px 19px; }\n.team-roster .pg-btn, .team-lookup button { flex-shrink: 0; }\n.team-line > select { flex: 1; width: 0; }\n.team-lookup { flex: 0 1 270px; gap: 6px; }\n.team-lookup input { width: 100%; }\n.team-meta, .team-deps, .team-warning, .team-selection, .team-disclosure { flex-wrap: wrap; }\n.team-meta { margin-top: 11px; color: var(--sub); font-size: 12px; gap: 6px 12px; }\n.team-meta code { font: 12px var(--mono); background: var(--canvas); padding: 3px 6px; border-radius: 4px; }\n.team-meta button, .team-deps button { color: var(--teal); gap: 4px; }\n.team-meta button:hover, .team-deps button:hover { text-decoration: underline; }\n.team-editor { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }\n.team-aliases { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }\n.team-aliases label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }\n.team-aliases input { flex: 1; }\n.team-editor p { margin-top: 8px; }\n.team-editor .pg-row > span { font-size: 12px; }\n.team-bindings { display: grid; gap: 6px; margin: 14px 0; }\n.team-bindings > div { display: grid; grid-template-columns: 47px 118px 1fr; align-items: center; gap: 9px; }\n.team-bindings .pg-input { height: 33px; }\n.team-graph {\n  --step-gap: clamp(18px, 3cqi, 38px);\n  --wire: color-mix(in srgb, var(--teal) 35%, var(--line));\n  margin: 14px 0 17px;\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: var(--step-gap);\n}\n.team-graph.team-series { grid-template-columns: repeat(5, minmax(0, 1fr)); }\n.team-stage { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 10px; }\n.team-stage:not(:first-child)::before, .team-graph:not(.team-series) .team-stage:nth-child(2)::after {\n  position: absolute;\n  content: '';\n  top: 50%;\n  right: 100%;\n  width: var(--step-gap);\n  border-top: 1px solid var(--wire);\n}\n.team-graph:not(.team-series) .team-stage:nth-child(2)::after {\n  right: auto;\n  left: 100%;\n  width: calc(var(--step-gap) / 2);\n}\n.team-graph:not(.team-series) .team-stage:last-child::before { width: calc(var(--step-gap) / 2); }\n.team-graph .team-fork::before, .team-graph .team-fork::after {\n  position: absolute;\n  content: '';\n  top: calc(25% - 2.5px);\n  bottom: calc(25% - 2.5px);\n  width: calc(var(--step-gap) / 2);\n  border-block: 1px solid var(--wire);\n}\n.team-graph .team-fork::before { border-left: 1px solid var(--wire); border-radius: 7px 0 0 7px; }\n.team-graph .team-fork::after { left: 100%; border-right: 1px solid var(--wire); border-radius: 0 7px 7px 0; }\n.team-root .team-node {\n  display: grid;\n  gap: 3px;\n  color: var(--ink);\n  background: var(--paper);\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  padding: 10px 13px;\n  width: 100%;\n  text-align: left;\n}\n.team-root .team-node:hover { border-color: var(--teal); }\n.team-root .team-node[aria-pressed=true] { border-color: var(--teal); background: var(--soft); }\n.team-node-head { justify-content: space-between; color: var(--sub); font-size: 12px; }\n.team-node-head small { font-size: 11.5px; }\n.team-node[data-team-status=recorded] small { color: var(--green); }\n.team-node:is([data-team-status=blocked], [data-team-status=stale], [data-team-status=unbound]) small { color: var(--amber); }\n.team-node[data-team-status=ready] small { color: var(--teal); font-weight: 600; }\n.team-node b { font-size: 14px; font-weight: 600; }\n.team-person { font-size: 12px; gap: 4px; color: var(--sub); }\n.team-selection { border-top: 1px solid var(--rule); padding-top: 11px; gap: 4px 14px; }\n.team-selection b { font-weight: 550; }\n.team-selection .pg-check { gap: 4px; }\n.team-selection input { margin: 0; }\n.team-selection .pg-check:has(input:disabled) { color: var(--muted); cursor: not-allowed; }\n.team-disclosure { gap: 6px 12px; margin-top: 7px; color: var(--sub); font-size: 12px; }\n.team-root summary { cursor: pointer; }\n.team-disclosure summary { color: var(--teal); }\n.team-disclosure details[open] { flex-basis: 100%; }\n.team-disclosure pre { white-space: pre-wrap; background: var(--canvas); padding: 10px 12px; border-radius: 8px; font: inherit; color: var(--ink); margin: 7px 0 3px; }\n.team-warning { color: var(--amber); margin-top: 10px; padding: 10px; border-radius: 8px; background: var(--warnbg); }\n.team-bottom { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }\n.team-feedback { border-left: 1px solid var(--line); }\n.team-evidence p, .team-feedback p, .team-session .team-sub { margin-top: 6px; }\n.team-evidence header, .team-feedback header { min-height: 30px; }\n.team-root .team-evidence textarea.pg-input { display: block; width: 100%; margin: 12px 0 10px; min-height: 66px; }\n.team-evidence select { max-width: 150px; }\n.team-deps { color: var(--sub); font-size: 12px; gap: 5px 10px; margin: 8px 0 0; }\n.team-warn { color: var(--amber); }\n.team-history details { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }\n.team-history details p { white-space: pre-wrap; }\n.team-session { padding: 9px 0 12px; border-bottom: 1px solid var(--rule); }\n.team-session b { font-size: 13px; font-weight: 550; }\n.team-session + .team-session { margin-top: 4px; }\n@container team (max-width: 820px) {\n  .team-roster, .team-flow, .team-evidence, .team-feedback { padding: 13px 14px; }\n  .team-lookup { flex-basis: 201px; }\n  .team-selection { gap: 4px 9px; }\n  .team-root .team-node { padding: 8px 9px; }\n  .team-graph { --step-gap: 17px; }\n  .team-node-head { gap: 3px; }\n  .team-evidence select { flex-basis: 100%; }\n  .team-selection .pg-btn { padding-inline: 9px; }\n}\n@container team (max-width: 680px) {\n  .team-root .team-node { padding-inline: 7px; }\n  .team-node-head small { font-size: 11px; }\n  .team-selection .pg-grow { display: none; }\n  .team-selection .pg-btn { margin-left: auto; }\n  .team-line { flex-wrap: wrap; }\n  .team-evidence select.pg-input { max-width: 100%; }\n  .team-roster .pg-btn { padding-inline: 9px; }\n  .team-bottom { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }\n}\n@container team (max-width: 570px) {\n  .team-graph, .team-graph.team-series { display: flex; flex-direction: column; gap: 12px; }\n  .team-graph .team-stage::before, .team-graph .team-stage::after { display: none; }\n  .team-stage.team-fork { flex-direction: row; }\n  .team-root .team-node { grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 10px; }\n  .team-root .team-fork .team-node { grid-template-columns: 1fr; gap: 4px; }\n  .team-line > select { flex: 1 0 100%; }\n  .team-lookup { flex: 1; }\n  .team-bottom, .team-aliases { grid-template-columns: minmax(0, 1fr); }\n  .team-feedback { border-left: 0; border-top: 1px solid var(--line); }\n  .team-bindings > div { grid-template-columns: 47px 1fr; }\n  .team-bindings input { grid-column: 1 / -1; }\n}\n";
 
-  // paymentgo/modules/designer.css
+  // modules/designer.css
   var designer_default = '.dsn-root {\n  container: dsn-workspace / inline-size;\n  color: var(--ink);\n  font-size: 13px;\n  overflow: hidden;\n}\n.dsn-root [data-palette=indigo] { --dc-base: #4358af; --dc-deep: #16204e; --dc-lite: #aabbff; }\n.dsn-root [data-palette=pine] { --dc-base: #096d5d; --dc-deep: #053b36; --dc-lite: #bfe5ce; }\n.dsn-root [data-palette=clay] { --dc-base: #a14532; --dc-deep: #502a28; --dc-lite: #ffe6c5; }\n.dsn-toolbar, .dsn-current, .dsn-preview-bar, .dsn-hint, .dsn-tabs, .dsn-line, .dsn-swatches,\n.dsn-history, .dsn-command-row, .dsn-label, .dsn-cta, .dsn-swatches button, .dsn-samples button {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.dsn-toolbar { padding: 13px 17px; border-bottom: 1px solid var(--line); }\n.dsn-current { min-width: 0; margin-right: auto; font-size: 14px; font-weight: 600; }\n.dsn-current svg, .dsn-label svg { color: var(--teal); }\n.dsn-current select { min-width: 0; width: 100%; color: var(--ink); background: var(--paper); border: 0; padding: 5px 2px; text-overflow: ellipsis; }\n.dsn-toolbar .pg-btn, .dsn-toolbar .pg-input { flex: none; }\n.dsn-toolbar .pg-input { font-size: 12px; }\n.dsn-work { display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 41%, 435px); }\n.dsn-canvas {\n  background-color: var(--canvas);\n  background-image: linear-gradient(color-mix(in srgb,var(--sub) 6%,transparent) 1px,transparent 1px),\n    linear-gradient(90deg,color-mix(in srgb,var(--sub) 6%,transparent) 1px,transparent 1px);\n  background-position: center;\n  background-size: 24px 24px;\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  padding: 19px;\n}\n.dsn-preview { flex: 1; display: flex; flex-direction: column; min-width: 0; }\n.dsn-preview-bar { justify-content: space-between; flex-wrap: wrap; }\n.dsn-preview-bar .pg-seg { background: var(--paper); border: 1px solid var(--line); }\n.dsn-preview-bar .pg-seg button[aria-pressed=true] { background: var(--soft); color: var(--teal); box-shadow: none; }\n.dsn-stage {\n  flex: 1;\n  min-width: 0;\n  display: grid;\n  place-items: center;\n  padding-block: 29px 20px;\n  container: dsn-stage / inline-size;\n}\n.dsn-card {\n  --dc-round: 20px;\n  --dc-time: 400ms;\n  width: min(100%, 405px);\n  min-width: 0;\n  background: var(--paper);\n  border-radius: var(--dc-round);\n  overflow: hidden;\n  box-shadow: 0 0 0 1px color-mix(in srgb,var(--line) 75%,transparent), 0 17px 32px -14px #18254042, 0 6px 14px -9px #1825402b;\n}\n.dsn-card[data-radius="12"] { --dc-round: 12px; }\n.dsn-card[data-radius="28"] { --dc-round: 28px; }\n.dsn-card[data-duration="200"] { --dc-time: 200ms; }\n.dsn-card[data-duration="650"] { --dc-time: 650ms; }\n.dsn-image { position: relative; aspect-ratio: 2 / 1; width: 100%; min-width: 0; overflow: hidden; }\n.dsn-root .dsn-art { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }\n.dsn-copy { min-width: 0; padding: 17px 20px 20px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 5px 12px; overflow-wrap: anywhere; }\n.dsn-caption { grid-column: 1/-1; font-size: 11px; font-weight: 600; line-height: 1.5; color: color-mix(in srgb,var(--dc-base) 60%,var(--ink)); }\n.dsn-copy h3 { grid-column: 1; font-size: 20px; line-height: 1.34; letter-spacing: -.35px; font-weight: 650; }\n.dsn-copy p { grid-column: 1; font-size: 12px; line-height: 1.55; color: var(--sub); }\n.dsn-card .dsn-cta {\n  grid-column: 2;\n  grid-row: 2 / span 2;\n  justify-content: center;\n  gap: 2px;\n  border: none;\n  padding: 10px 12px 10px 15px;\n  color: white;\n  background: var(--dc-base);\n  border-radius: 25px;\n  line-height: 1.4;\n  font-size: 13px;\n  font-weight: 560;\n  max-width: 135px;\n}\n.dsn-cta:hover { filter: brightness(1.1); }\n.dsn-cta:active { transform: translateY(1px); }\n.dsn-card[data-template=article] .dsn-copy h3 { font-family: var(--serif); font-weight: 700; letter-spacing: .3px; }\n.dsn-card[data-template=article] .dsn-cta { border-radius: 7px; }\n.dsn-card[data-layout=split] { display: grid; grid-template-columns: 43% minmax(0,1fr); }\n.dsn-card[data-layout=split] .dsn-image { aspect-ratio: auto; min-height: 188px; }\n.dsn-card[data-layout=split] .dsn-copy { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 22px 18px; }\n.dsn-card[data-layout=split] .dsn-cta { margin-top: 8px; }\n.dsn-card[data-layout=compact] { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 13px; align-items: center; padding: 14px; }\n.dsn-card[data-layout=compact] .dsn-image { aspect-ratio: 1; border-radius: calc(var(--dc-round) * .66); }\n.dsn-card[data-layout=compact] .dsn-copy { padding: 0; gap: 5px 8px; }\n.dsn-card[data-layout=compact] h3 { font-size: 16px; }\n.dsn-card[data-layout=compact] .dsn-caption { display: none; }\n.dsn-card[data-layout=compact] .dsn-cta { grid-row: 1 / span 2; font-size: 12px; padding: 8px 10px; }\n.dsn-card[data-layout=compact] .dsn-cta svg { display: none; }\n.dsn-hint { justify-content: center; font-size: 12px; color: var(--sub); gap: 5px; margin: 0 0 22px; }\n.dsn-samples {\n  display: grid;\n  grid-template-columns: repeat(3, minmax(0, 1fr));\n  gap: 8px;\n  width: min(100%, 525px);\n  margin: 0 auto;\n}\n.dsn-samples button {\n  justify-content: center;\n  min-width: 0;\n  padding: 9px;\n  gap: 9px;\n  font-size: 12px;\n  font-weight: 550;\n  line-height: 1.4;\n  background: var(--paper);\n  border: 1px solid var(--line);\n  border-radius: 10px;\n}\n.dsn-samples button[aria-pressed=true] { color: var(--teal); border-color: var(--teal); box-shadow: inset 0 0 0 .5px var(--teal); }\n.dsn-samples button:hover { background: var(--soft); }\n.dsn-mini { position: relative; width: 43px; aspect-ratio: 1; border-radius: 8px; overflow: hidden; }\n.dsn-samples small { display: block; margin-top: 3px; color: var(--muted); font: 11px/1.3 var(--mono); }\n.dsn-panel { min-width: 0; display: flex; flex-direction: column; min-height: 550px; border-left: 1px solid var(--line); }\n.dsn-tabs { border-bottom: 1px solid var(--line); padding-inline: 14px; }\n.dsn-tabs button { position: relative; flex: 1; text-align: center; height: 51px; font-size: 13px; font-weight: 500; color: var(--sub); }\n.dsn-tabs button:is([aria-pressed=true],:hover) { color: var(--teal); font-weight: 600; }\n.dsn-tabs button[aria-pressed=true]::after { content: ""; position: absolute; height: 2px; border-radius: 2px; left: 10%; right: 10%; bottom: -1px; background: currentColor; }\n.dsn-fields { display: grid; grid-template-columns: minmax(0,1fr); margin: 0; padding: 20px; min-width: 0; border: none; gap: 14px; }\n.dsn-line { justify-content: space-between; flex-wrap: wrap; }\n.dsn-line > span, .dsn-field { font-size: 12px; color: var(--sub); }\n.dsn-line > span { min-width: 46px; }\n.dsn-line .pg-input { flex: 1; }\n.dsn-line .pg-seg button { font-size: 12px; }\n.dsn-swatches { flex-wrap: wrap; gap: 2px; }\n.dsn-swatches button { gap: 5px; font-size: 12px; padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; }\n.dsn-swatches button:hover { background: var(--canvas); }\n.dsn-swatches button[aria-pressed=true] { border-color: var(--line); background: var(--canvas); font-weight: 600; }\n.dsn-swatches i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--dc-base); box-shadow: inset 0 0 0 1px #ffffff29; }\n.dsn-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; }\n.dsn-field { display: grid; gap: 6px; }\n.dsn-field select.pg-input { padding: 0 7px; font-size: 12px; color: var(--ink); width: 100%; }\n.dsn-command { margin: auto 20px 0; padding-top: 16px; border-top: 1px solid var(--line); }\n.dsn-label { gap: 5px; flex-wrap: wrap; }\n.dsn-label span { font-size: 11px; color: var(--sub); margin-left: auto; }\n.dsn-command-row { margin: 11px 0 8px; }\n.dsn-command-row input { flex: 1; }\n.dsn-command .dsn-suggest { color: var(--teal); font-size: 12px; padding: 3px 0; }\n.dsn-command .dsn-suggest:hover { text-decoration: underline; }\n.dsn-status { font-size: 12px; color: var(--sub); margin: 10px 20px 15px; min-height: 19px; overflow-wrap: anywhere; }\n.dsn-status[data-kind=error], .dsn-error { color: var(--red); }\n.dsn-error { padding: 18px; text-align: center; }\n.dsn-history { flex-wrap: wrap; margin: 14px 19px 0; padding: 9px 12px; gap: 6px; color: var(--sub); font-size: 12px; background: var(--canvas); border-radius: 8px; }\n.dsn-history .pg-btn { font-size: 12px; min-height: 28px; padding: 0 8px; }\n.dsn-json { padding: 18px 20px 5px; display: flex; flex-direction: column; flex: 1; gap: 14px; }\n.dsn-json p { color: var(--sub); font-size: 12px; line-height: 1.7; }\n.dsn-json textarea { color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 14px; font: 12px/1.72 var(--mono); flex: 1; min-height: 310px; resize: vertical; width: 100%; }\n@keyframes dsn-rise { from { opacity: .2; transform: translateY(13px); } }\n@keyframes dsn-zoom { from { transform: scale(1.13); } }\n@keyframes dsn-fade { from { opacity: .15; } }\n@media (prefers-reduced-motion: no-preference) {\n  .dsn-card[data-motion=rise] { animation: dsn-rise var(--dc-time) ease-out; }\n  .dsn-card[data-motion=zoom] .dsn-art { animation: dsn-zoom var(--dc-time) ease-out; }\n  .dsn-card[data-motion=fade] { animation: dsn-fade var(--dc-time) ease-out; }\n}\n@container dsn-workspace (max-width: 870px) {\n  .dsn-toolbar { padding: 11px 12px; gap: 6px; }\n  .dsn-toolbar .pg-btn, .dsn-toolbar .pg-input { padding-inline: 8px; font-size: 12px; }\n  .dsn-current { font-size: 13px; gap: 5px; }\n  .dsn-canvas { padding: 14px; }\n  .dsn-preview-bar .pg-seg button { font-size: 12px; padding: 0 7px; }\n  .dsn-fields { padding: 16px; gap: 12px; }\n  .dsn-command { margin-inline: 16px; }\n  .dsn-status { margin-inline: 16px; }\n  .dsn-samples { gap: 6px; }\n  .dsn-samples button { padding: 8px 5px; gap: 6px; }\n  .dsn-mini { width: 34px; }\n}\n@container dsn-workspace (max-width: 670px) {\n  .dsn-work { grid-template-columns: minmax(0,1fr); }\n  .dsn-toolbar { flex-wrap: wrap; }\n  .dsn-current { width: 100%; }\n  .dsn-toolbar .pg-input { margin-right: auto; }\n  .dsn-panel { border-left: 0; border-top: 1px solid var(--line); min-height: 0; }\n  .dsn-json textarea { flex: none; }\n  .dsn-hint { margin-bottom: 17px; }\n}\n@container dsn-stage (max-width: 375px) {\n  .dsn-card[data-layout=compact] { grid-template-columns: 60px minmax(0,1fr); gap: 10px; }\n  .dsn-card[data-layout=compact] p { grid-column: 1/-1; }\n  .dsn-card[data-layout=compact] .dsn-cta { grid-row: 1; }\n  .dsn-copy { padding: 15px; gap: 4px 8px; }\n  .dsn-copy h3 { font-size: 17px; }\n  .dsn-card .dsn-cta { font-size: 12px; padding: 8px 10px; }\n  .dsn-card[data-layout=split] .dsn-copy { padding: 15px; }\n}\n@container dsn-workspace (max-width: 370px) {\n  .dsn-samples button { flex-direction: column; }\n  .dsn-samples small { display: none; }\n  .dsn-preview-bar { justify-content: center; }\n  .dsn-line .pg-seg button { padding-inline: 6px; }\n  .dsn-swatches button { padding-inline: 5px; }\n  .dsn-card[data-layout=cover] .dsn-copy { display: flex; flex-direction: column; align-items: flex-start; }\n  .dsn-card[data-layout=cover] .dsn-cta { margin-top: 8px; }\n}\n';
 
-  // paymentgo/modules/transfer.css
+  // modules/transfer.css
   var transfer_default = ".xfer-root {\n  display: grid;\n  gap: 14px;\n  color: var(--ink);\n  font-size: 13px;\n  line-height: 1.6;\n  overflow-wrap: anywhere;\n  container-type: inline-size;\n}\n.xfer-root h3, .xfer-root p, .xfer-history ol { margin: 0; }\n.xfer-root h3, .xfer-line, .xfer-intro {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n}\n.xfer-root h3 { font-size: 15px; font-weight: 650; }\n.xfer-root h3 svg { color: var(--teal); }\n.xfer-line { flex-wrap: wrap; }\n.xfer-root p, .xfer-history time, .xfer-history code { color: var(--sub); }\n.xfer-intro { justify-content: space-between; gap: 16px; padding: 4px 0; }\n.xfer-intro h3 { margin-bottom: 4px; }\n.xfer-root label { display: grid; gap: 5px; min-width: 0; color: var(--sub); font-size: 12px; }\n.xfer-root .pg-input {\n  width: 100%;\n  min-width: 0;\n  font: 13px/1.55 var(--mono);\n  color: var(--ink);\n  overflow-wrap: anywhere;\n  letter-spacing: .01em;\n}\n.xfer-root textarea.pg-input { height: auto; min-height: 80px; resize: vertical; }\n.xfer-root .pg-input[readonly] { cursor: text; user-select: text; background: var(--canvas); }\n.xfer-root .xfer-pair { flex: 0 0 190px; }\n.xfer-pair .pg-input[readonly] { background: var(--soft); color: var(--teal); font-weight: 600; font-size: 16px; }\n.xfer-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  align-items: start;\n  gap: 14px;\n}\n.xfer-box { display: grid; min-width: 0; gap: 12px; padding: 18px; }\n.xfer-note {\n  display: grid;\n  gap: 8px;\n  padding: 14px;\n  border-radius: 8px;\n  background: var(--soft);\n}\n.xfer-note strong, .xfer-verify strong { color: var(--teal); }\n.xfer-verify .xfer-code { max-width: 800px; }\n.xfer-root .xfer-error {\n  padding: 10px 14px;\n  border-left: 3px solid var(--amber);\n  color: var(--red);\n  background: var(--paper);\n}\n.xfer-history ol { list-style: none; padding: 0; }\n.xfer-history li { display: grid; grid-template-columns: 160px 1fr auto; gap: 12px; padding: 9px 0; }\n.xfer-history li + li { border-top: 1px solid var(--line); }\n.xfer-history li:last-child { padding-bottom: 0; }\n.xfer-history time, .xfer-history code { font-size: 12px; font-variant-numeric: tabular-nums; }\n.xfer-history code { font-family: var(--mono); }\n.xfer-root :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }\n@container (max-width: 690px) {\n  .xfer-grid { grid-template-columns: minmax(0, 1fr); }\n  .xfer-intro { flex-wrap: wrap; }\n  .xfer-history li { display: flex; flex-wrap: wrap; gap: 8px; }\n}\n";
 
-  // paymentgo/ui/client.mjs
-  var css = base_default + "\n" + [portals_default, cases_default, ops_default, studio_default, relay_default, workspace_default, monitor_default, devices_default, team_default, designer_default, transfer_default].join("\n");
+  // ui/client.mjs
+  var css = base_default + "\n" + [portals_default, native_portal_default, cases_default, ops_default, studio_default, relay_default, workspace_default, monitor_default, devices_default, team_default, designer_default, transfer_default].join("\n");
   var local = async (path, body) => {
     const response = await fetch("/api/paymentgo/" + path, {
       credentials: "same-origin",
@@ -6355,8 +6799,9 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     return response.json();
   };
   function makeDesk(ctx) {
-    let mounted = null, active = "", ready2 = false, loadErr = "", rev = 0, saveError = "", queue = Promise.resolve(true), liveOk = false;
+    let mounted = null, panelVersion = 0, active = "", ready2 = false, loadErr = "", rev = 0, saveError = "", queue = Promise.resolve(true), liveOk = false;
     let trace = [], replyRuns = [], overview = null, approvals = [], updatedAt = 0, lastHit = 0, toastTimer, disposed = false, pending = 0, opening = false, inFlight = false;
+    const nativePortals = createNativePortals(window.chrome?.webview);
     const state = seed(), ui = { filter: {}, view: "stage", issue: null, layer: null };
     const get = (id) => state.items.find((r) => r.id === id);
     const query = (sel) => mounted?.querySelector(sel);
@@ -6456,6 +6901,8 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     }
     function render() {
       if (!mounted || disposed) return;
+      panelVersion++;
+      nativePortals.unmount();
       if (!ready2) {
         mounted.innerHTML = loadErr ? '<div class="pg-empty"><strong>' + esc(loadErr) + '</strong><button class="pg-btn" data-again>重新加载</button></div>' : '<div class="pg-loading" aria-label="读取本机工作台"></div>';
         const again = query("[data-again]");
@@ -6552,8 +6999,11 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       if (!await save()) throw Error("绑定未保存，请检查本机状态");
       return sid;
     }
-    async function start(id, text, assignment, resume) {
+    async function start(id, text, assignment, resume, pin) {
       if (opening || disposed || !ready2) return;
+      const origin = mounted, version2 = panelVersion, editor3 = ui.agent;
+      const submittedChoice = editor3?.id, submittedText = editor3?.draft;
+      const current = () => !disposed && origin === mounted && origin?.isConnected && version2 === panelVersion;
       opening = true;
       updateBusy();
       const main = query('[data-pg-action="submit"]');
@@ -6567,11 +7017,21 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
           }
         };
         confirmTarget();
+        const validPin = async () => !resume && !assignment && text === "读取原生门户 " + id && await nativePortals.matches(pin, id) && pin === ui.agent?.pin && !disposed && id === ui.agent?.id;
+        const expired = "原标签已关闭或页面已变更。请取消此草稿，在目标页重新发起核对。";
+        if (pin && !await validPin()) {
+          toast(expired);
+          return;
+        }
         const sid = await ensure(id, assignment, resume?.sessionId);
         if (text) {
           const outcome = await ctx.sessions.using(sid, { source: "paymentgo", facets: { conversation: true } }, async (ref2) => {
             const b = await ref2.ready;
             let requestId;
+            if (pin) {
+              if (!await validPin() || get(id)?.sessionId !== sid) return { expired: true };
+              requestId = "pgview-" + pin.instanceId + "-" + crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+            }
             if (resume) {
               confirmTarget();
               if (sid !== resume.sessionId || ctx.sessions.list.getSnapshot().byId[sid]?.running !== false) throw Error("原会话不空闲，请稍后核对");
@@ -6581,9 +7041,16 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
             }
             return await b.session.prompt([{ type: "text", text }], "queue", void 0, requestId);
           });
+          if (outcome?.expired) {
+            toast(expired);
+            return;
+          }
           if (!outcome?.ok || outcome?.value?.accepted !== true) throw Error("发送状态未确认，请到原会话核对，勿重复发送");
+          if (editor3 !== ui.agent || editor3?.id !== submittedChoice || editor3?.draft !== submittedText) return;
           ui.agent = { id: "", draft: "" };
+          if (!current() && active === "agent" && !ui.issue && !ui.layer) render();
         }
+        if (!current()) return;
         ui.issue = null;
         ui.layer = null;
         ctx.uiWorkspace.openSession(sid);
@@ -6597,9 +7064,9 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         void refresh();
       }
     }
-    function chat(id, prompt = "", resume) {
+    function chat(id, prompt = "", resume, pin) {
       if (prompt) {
-        go("agent", { id: id || "", draft: prompt, resume });
+        go("agent", { id: id || "", draft: prompt, resume, pin });
         return;
       }
       return start(id || "", "");
@@ -6618,6 +7085,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     const api = {
       state,
       ui,
+      nativePortals,
       save,
       render,
       go,
@@ -6636,6 +7104,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       getTrace: (id) => local("trace?session=" + encodeURIComponent(id))
     };
     const mount = (el, key2) => {
+      nativePortals.unmount();
       mounted = el;
       active = key2;
       ui.issue = null;
@@ -6664,6 +7133,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       return () => {
         document.removeEventListener("keydown", onKey);
         if (mounted === el) {
+          nativePortals.unmount();
           mounted = null;
           active = "";
           clearTimeout(toastTimer);
@@ -6680,6 +7150,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
     void load();
     return { mount, stop() {
       disposed = true;
+      nativePortals.stop();
       unsub();
       clearInterval(poll);
       clearTimeout(toastTimer);

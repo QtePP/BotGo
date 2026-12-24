@@ -3,6 +3,7 @@ import argparse
 from contextlib import ExitStack
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -12,10 +13,53 @@ sys.dont_write_bytecode = True
 import verify as checks
 
 
-SOURCE_FILES = {
-    "shell/PaymentGo.cs", "shell/WinHostWindow.cs", "shell/WinHostJob.cs", "shell/WinHostPage.cs",
-    "shell/WinHostPair.cs", "shell/PaymentGo.Test.js", "shell/PaymentGo.ico", "shell/PaymentGo.manifest", "scripts/BuildDesktop.cs",
-}
+SOURCE_FILES = checks.SOURCE_FILES
+SELF_CHECKS = (
+    "native portal lifetime", "native retained DSH receipt", "native close race",
+    "native no-tab pipeline", "native isolation", "ambiguous reply refused",
+    "pinned draft cannot read replacement", "explicit reopen is a new instance",
+    "late send preserves portal", "late result does not change view",
+)
+
+
+def portal_evidence(first, last):
+    """Accept lifecycle and event facts from the same desktop run, not a checklist alone."""
+    native = first.get("native")
+    checks.require(isinstance(native, dict), "missing native evidence")
+    equal = lambda *keys: len({native.get(k) for k in keys}) == 1
+    for key in ("instanceBefore", "markerBefore", "session", "request", "apiRequest"):
+        value = native.get(key)
+        checks.require(isinstance(value, str) and re.fullmatch("[0-9a-f]{12}", value), "invalid test identifier")
+    checks.require(equal("instanceBefore", "instanceRead", "instanceAfter")
+                   and equal("markerBefore", "markerAfter") and native["markerBefore"] != native["instanceBefore"]
+                   and equal("scrollBefore", "scrollAfter") and native.get("scrollBefore", 0) > 0
+                   and equal("navigationBefore", "navigationAfter") and native.get("navigationBefore") == 1
+                   and native.get("source") == "retained", "page was not retained")
+    checks.require(equal("createdBefore", "createdAfter") and native.get("createdBefore") == 2
+                   and equal("destroyedBefore", "destroyedAfter") and native.get("destroyedBefore") == 0
+                   and native.get("switches", 0) >= 8 and native.get("bindings", 0) == native.get("releases", 0) + 1
+                   and native.get("stale", 0) >= 2 and native.get("closedOnce") == 1
+                   and native.get("finalVisible") == 0 and native.get("created", 0) >= 3
+                   and equal("created", "destroyed"), "unexpected portal lifetime")
+    instance = " PG-252 " + native["instanceBefore"]
+    events = native.get("events")
+    checks.require(isinstance(events, list)
+                   and events.count("CREATE" + instance) == events.count("READ" + instance) == 1
+                   and "DESTROY" + instance not in events and "HIDE" + instance in events
+                   and events.index("CREATE" + instance) < events.index("HIDE" + instance) < events.index("READ" + instance)
+                   and "BIND" + instance in events[events.index("READ" + instance) + 1:],
+                   "missing native read sequence")
+    checks.require(native["session"] == first.get("other") and native["apiRequest"] != native["request"]
+                   and 0 < native.get("turn", 0) < native.get("apiTurn", 0)
+                   and all(re.fullmatch("PG-N-[a-f0-9]{12}", native.get(k, "")) for k in ("localReceipt", "apiReceipt"))
+                   and native["apiReceipt"] != native["localReceipt"]
+                   and native.get("run") == "DEMO-25202" and native.get("proof") == "EVID-25202"
+                   and native.get("noTab") == "fixture-api" and native.get("status") == "failed",
+                   "unverified pipeline response")
+    checks.require(first.get("ambiguous") == {"distinctSessions": True, "unquotedRuns": 0, "closedRuns": 0, "quotedRuns": 1},
+                   "unsafe same-text routing")
+    checks.require("native evidence survived restart" in last.get("checks", [])
+                   and "restart does not relaunch a tab" in last["checks"], "unverified native restart")
 
 
 def result_files(pack, arch):
@@ -34,8 +78,13 @@ def result_files(pack, arch):
     for key in ("firstCleanup","cleanup"):
         c = report[key]
         checks.require(c["nodeExitCode"] == 0 and not c["forced"] and c["jobEmpty"] and
-                       c["stopSent"] and c["browserExited"], "unexpected teardown")
+                       c["stopSent"] and c["stopObserved"] and c["browserExited"] and c["nodeExited"],
+                   "unexpected teardown")
     first, last = report["firstCheck"], report["check"]
+    checks.require(isinstance(first.get("checks"), list), "missing initial self-test checks")
+    for name in SELF_CHECKS:
+        checks.require(name in first["checks"], "missing Windows self-test: " + name)
+    portal_evidence(first, last)
     for k in ("owner", "receiver", "other", "runReceiptTag"):
         checks.require(first.get(k) and first.get(k) == last.get(k), "inconsistent restart: " + k)
     checks.require(len({first[k] for k in ("owner","receiver","other")}) == 3 and

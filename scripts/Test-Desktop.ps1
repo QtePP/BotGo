@@ -170,9 +170,10 @@ public static class PgReviewZip {
                     var config=new DataContractJsonSerializerSettings{UseSimpleDictionaryFormat=true,MaxItemsInObjectGraph=500000};
                     manifest=(Manifest)new DataContractJsonSerializer(typeof(Manifest),config).ReadObject(content);
                 }
-                Check(manifest.format==1 && manifest.product=="PaymentGo" && manifest.version=="0.2.0" &&
+                Check(manifest.format==1 && manifest.product=="PaymentGo" && manifest.version=="0.2.1" &&
                       (manifest.arch=="arm64"||manifest.arch=="x64") && manifest.files.Count+1==names.Length,"MANIFEST_FIELDS");
                 foreach (string key in new[]{"PaymentGo.exe","WebView2Loader.dll","runtime/node.exe","runtime/launch.mjs",
+                    "runtime/portal-bridge.mjs","runtime/rehearsal/native.mjs","runtime/rehearsal/pipeline.mjs",
                     "runtime/plugins/desk/client.js","runtime/plugins/hilog/client.js","runtime/plugins/connectors/index.js",
                     "runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"})
                     Check(manifest.files.ContainsKey(key),"REQUIRED_FILE");
@@ -257,8 +258,8 @@ function Start-PgDesktop([string]$Role, $Package, [string]$Parent) {
 
 function Assert-PgCleanup($Cleanup,[bool]$Interrupted,[bool]$Last) {
     Assert-PgTrue $Cleanup @('nodeExited','jobEmpty','browserExited')
-    foreach ($name in @('interrupted','forced','stopSent','rootRemoved')) {
-        $expected=if ($name -eq 'stopSent') {-not $Interrupted} elseif ($name -eq 'rootRemoved') {$Last} else {$Interrupted}
+    foreach ($name in @('interrupted','forced','stopSent','stopObserved','rootRemoved')) {
+        $expected=if ($name -in @('stopSent','stopObserved')) {-not $Interrupted} elseif ($name -eq 'rootRemoved') {$Last} else {$Interrupted}
         Assert-PgCheck ($Cleanup.$name -is [bool] -and $Cleanup.$name -eq $expected) ('CLEAN_' + $name.ToUpperInvariant())
     }
     $code=if ($Interrupted) {125} else {0}
@@ -333,6 +334,13 @@ function Read-PgReport($Run) {
             Assert-PgCheck ($r.guardExitCode -eq 1 -and $r.guardPid -gt 0 -and $r.guardPid -ne $r.firstNodePid) 'SAME_ROOT_GUARD'
             Assert-PgCheck ($r.firstCheck.partialFrames -gt 1 -and $r.firstCheck.hilogChecks -ge 15 -and $r.firstCheck.hilogRecords -eq 455) 'PLUGIN_AND_STREAM'
             Assert-PgCheck ($r.firstCheck.checks -ccontains 'reply to original session' -and $r.check.checks -ccontains 'exact one new turn') 'ORIGINAL_SESSION'
+            foreach ($required in @('native portal lifetime','native retained DSH receipt','native close race',
+                    'native no-tab pipeline','native isolation','ambiguous reply refused',
+                    'pinned draft cannot read replacement','explicit reopen is a new instance',
+                    'late send preserves portal','late result does not change view')) {
+                $code='MISSING_' + ($required.ToUpperInvariant() -replace '[- ]','_')
+                Assert-PgCheck ($r.firstCheck.checks -ccontains $required) $code
+            }
             $tag=$r.firstCheck.PSObject.Properties['runReceiptTag']
             $reopenedTag=$r.check.PSObject.Properties['runReceiptTag']
             Assert-PgCheck ($null -ne $tag -and $null -ne $reopenedTag -and $tag.Value -is [string] -and $tag.Value -cmatch '\A[0-9a-f]{12}\z' -and $reopenedTag.Value -is [string] -and $tag.Value -ceq $reopenedTag.Value) 'RUN_RECEIPT_CONTINUITY'

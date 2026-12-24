@@ -16,15 +16,24 @@ const replies=[
   ...fields('tests','protocol-vector.test.mjs receipt.test.mjs relay.test.mjs transfer.test.mjs'),
   'runtime/rehearsal/handoff.mjs','ui/data.mjs',
 ]
+const totalsBySuite = { replies:23, offline:75, portal:36 }
 const suites={
   replies,
+  portal:[
+    ...fields('modules','relay-rules.mjs relay.mjs native-portal.mjs cases.mjs experience.mjs'),
+    ...fields('runtime/plugins/desk','index.js package.json reply.mjs'),
+    'runtime/portal-bridge.mjs', 'ui/icons.mjs', 'ui/data.mjs',
+    ...fields('runtime/rehearsal','briefing.mjs engine.mjs handoff.mjs native.mjs pipeline.mjs portal.mjs report.mjs'),
+    ...fields('tests','rehearsal.fixture.mjs ambiguity.spec.mjs experience.spec.mjs native-tool.spec.mjs native-trace.spec.mjs pipeline.spec.mjs portal-bridge.spec.mjs')
+  ],
   offline:[...replies,
     ...fields('modules','designer.mjs devices.mjs team.mjs'),
     ...fields('runtime/plugins/connectors','index.js package.json'),
-    ...fields('runtime/rehearsal','briefing.mjs counter.mjs engine.mjs portal.mjs report.mjs'),
+    'runtime/portal-bridge.mjs',
+    ...fields('runtime/rehearsal','briefing.mjs counter.mjs engine.mjs native.mjs pipeline.mjs portal.mjs report.mjs'),
     ...fields('tests','connectors.test.mjs designer.test.mjs devices.test.mjs rehearsal.briefing.test.mjs rehearsal.fixture.mjs rehearsal.handoff.test.mjs rehearsal.portal.test.mjs rehearsal.report.test.mjs rehearsal.test.mjs team.test.mjs'),
     'ui/icons.mjs'],
-  shell:['scripts/BuildDesktop.cs',...fields('shell','PaymentGo.Test.js PaymentGo.cs PaymentGo.ico PaymentGo.manifest WinHostJob.cs WinHostPage.cs WinHostPair.cs WinHostWindow.cs')],
+  shell:['scripts/BuildDesktop.cs',...fields('shell','PaymentGo.Test.js PaymentGo.cs PaymentGo.ico PaymentGo.manifest WinHostJob.cs WinHostPage.cs WinHostPair.cs WinHostWindow.cs WinPortalOwner.cs WinPortalPane.cs')],
 }
 function fail(code){throw Object.assign(new Error(code),{labCode:code})}
 function read(name){
@@ -51,13 +60,13 @@ function run(snapshot,suite){
     }
     const env={HOME:work,USERPROFILE:work,TEMP:work,TMP:work,TMPDIR:work,APPDATA:work,LOCALAPPDATA:work,PATH:dirname(process.execPath)}
     for(const key of ['SystemRoot','windir','SystemDrive','ComSpec'])if(process.env[key])env[key]=process.env[key]
-    const tests=[...snapshot.keys()].filter(n=>n.endsWith('.test.mjs'))
+    const tests=[...snapshot.keys()].filter(n=>n.endsWith(suite==='portal'?'.spec.mjs':'.test.mjs'))
     const child=spawnSync(process.execPath,['--test','--test-reporter=tap',...tests],{
       env,cwd:work,encoding:'utf8',timeout:90000,maxBuffer:2**21,windowsHide:true,shell:false,
     })
     if(child.error||child.status===null)fail('TEST_PROCESS_ERROR')
     const counts=totals(child.stdout)
-    const expected=suite==='replies'?23:75
+    const expected=totalsBySuite[suite]
     const skip=suite==='offline'&&process.platform==='win32'?1:0
     const actualSkip=child.stdout.split(/\r?\n/).filter(l=>/ # SKIP\b/.test(l))
     const allowed=actualSkip.length===skip&&(!skip||actualSkip[0].includes('a redirected sidecar is rejected before opening the reader'))
@@ -75,13 +84,13 @@ function compare(planFile,replyFile){
     return JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''))
   }
   const plan=checked(planFile),reply=checked(replyFile)
-  if(!['replies','offline'].includes(plan.suite)||!/^[A-Za-z0-9-]{3,48}$/.test(plan.job||'')||
+  if(!Object.hasOwn(totalsBySuite,plan.suite)||!/^[A-Za-z0-9-]{3,48}$/.test(plan.job||'')||
       !/^[a-f0-9]{24}$/.test(plan.challenge||''))fail('BAD_PLAN')
   const inputs=collect(plan.suite)
   if(inputs.runner!==plan.runner||inputs.source!==plan.source)fail('PLAN_OUTDATED')
   for(const key of ['runner','source','job','suite','challenge'])if(reply[key]!==plan[key])fail('OTHER_JOB_OR_BUILD')
   if(reply.platform!=='win32'||reply.arch!=='x64'||reply.node!=='v24.24.0')fail('UNEXPECTED_TARGET')
-  const tests=plan.suite==='replies'?23:75,skipped=tests===75?1:0
+  const tests=totalsBySuite[plan.suite],skipped=plan.suite==='offline'?1:0
   const expected={ok:true,exit:0,tests,pass:tests-skipped,skipped,fail:0,cancelled:0,todo:0,skipReason:skipped?'win32-sidecar':null}
   for(const key of Object.keys(expected))if(reply[key]!==expected[key])fail('TEST_TOTALS_MISMATCH')
   console.log(JSON.stringify({ok:true,job:plan.job,suite:plan.suite,pass:reply.pass,skipped:reply.skipped}))
@@ -94,6 +103,12 @@ function collect(suite){
 }
 const [mode,suite,job,nonce,digest,extra]=process.argv.slice(2)
 try{
+  if(mode==='local'&&suite==='portal'&&job===undefined){
+    const {snapshot,source}=collect(suite)
+    const result=run(snapshot,suite)
+    console.log(JSON.stringify({suite,source,platform:process.platform,arch:process.arch,node:process.version,...result}))
+    process.exit(result.ok?0:1)
+  }
   if(mode==='verify'&&suite&&job&&!nonce){compare(suite,job);process.exit(0)}
   if(!['plan','run'].includes(mode)||!Object.hasOwn(suites,suite)||!/^[A-Za-z0-9-]{3,48}$/.test(job||'')||extra!==undefined)fail('USAGE')
   if(mode==='plan'&&nonce!==undefined)fail('USAGE')

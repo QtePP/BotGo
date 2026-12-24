@@ -66,11 +66,32 @@ async function pass(reopen){
      phase='bind '+id;
      await go('SuperAgent');await q('#pg-target').selectOption(id);
      await q('#pg-ask').fill('开始独立演练 '+id);
-     await click('[data-pg-action=submit]');
+     if(id==='PG-253'){
+       // The submitter owns the task, not the panel the operator chose while it was in flight.
+       const release=Promise.withResolvers();
+       let waiting=false;
+       await p.route(origin+'/api/paymentgo/scope',async route=>{
+         const response=await route.fetch();
+         waiting=true;
+         await release.promise;
+         await route.fulfill({response});
+       },{times:1});
+       try{
+         await click('[data-pg-action=submit]');
+         await waitFor(()=>waiting,'hold scope response');
+         await go('快捷入口');
+         await click('[data-pg-action=portalSection][data-val=native]');
+         await q('[data-section=native]').waitFor();
+       }finally{release.resolve()}
+     }else await click('[data-pg-action=submit]');
      await waitFor(async()=>{
        const item=(await api('state')).value.items.find(x=>x.id===id);
        return item?.sessionId&&(await api('trace')).trace.some(x=>x.session===item.sessionId&&x.type==='turn/end');
      },'first turn '+id);
+     if(id==='PG-253'){
+       await waitFor(()=>p.evaluate(()=>window.__pgBusy===false),'submit completed');
+       assert.equal(await p.locator('[data-pg-app=portals] [data-section=native]').count(),1);
+     }
     }
     await relay();
     for(const id of voice){await click(rly('preview',id));await click(rly('confirm',id))}

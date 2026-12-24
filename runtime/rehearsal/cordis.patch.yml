@@ -12,10 +12,10 @@
     provider: paymentgo-local
     model: paymentgo-rehearsal
 
-# Allow two in-memory tools and three optional scoped workbench readers.
+# The native reader registers only when the isolated host supplies its local bridge.
 - id: tool-registry-native
   config:
-    allow: [paymentgo_inspect, paymentgo_increment, paymentgo_report, paymentgo_handoff, paymentgo_portal]
+    allow: [paymentgo_inspect, paymentgo_increment, paymentgo_report, paymentgo_handoff, paymentgo_portal, paymentgo_portal_native_read]
 - id: approval
   config:
     policy: ask
@@ -32,7 +32,7 @@
       - id: persona
         name: '@deepseek-ai/dsh-persona'
         config:
-          prefix: PaymentGo 本地演练。可读取隔离工作台的进度摘要、核对本会话接收的交接或主需求的内置合成门户，也可使用会话内存计数器。
+          prefix: PaymentGo 本地演练。可读取隔离工作台的进度摘要、核对本会话接收的交接或主需求的内置合成门户，也可使用会话内存计数器。原生门户连接时可查询本需求的合成流水线。
           complete: true
           includeRuntimeContext: false
 - id: preset-chat

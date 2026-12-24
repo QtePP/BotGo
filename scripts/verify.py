@@ -11,7 +11,7 @@ import unicodedata
 import zipfile
 
 ROOT = "PaymentGo/"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DSH = "0.4.0-alpha.1"
 NODE = "24.24.0"
 MACHINE = {"x64": 0x8664, "arm64": 0xAA64}
@@ -44,8 +44,14 @@ TOOLCHAIN = {
     "webView2PackageSha256": "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b",
 }
 DESKTOP = set(SDK_SHA) | {"PaymentGo.exe", "metadata.json", "WebView2Loader.dll", "SHA256SUMS.txt"}
+SOURCE_FILES = {
+    "shell/PaymentGo.cs", "shell/WinHostWindow.cs", "shell/WinHostJob.cs", "shell/WinHostPage.cs",
+    "shell/WinHostPair.cs", "shell/WinPortalPane.cs", "shell/WinPortalOwner.cs",
+    "shell/PaymentGo.Test.js", "shell/PaymentGo.ico", "shell/PaymentGo.manifest", "scripts/BuildDesktop.cs",
+}
 REQUIRED = {
     "launch.mjs", "review.patch.yml", "browse.overlay.yml", "rehearsal/cordis.patch.yml",
+    "portal-bridge.mjs", "rehearsal/native.mjs", "rehearsal/pipeline.mjs",
     "rehearsal/counter.mjs", "rehearsal/engine.mjs", "rehearsal/handoff.mjs", "rehearsal/briefing.mjs",
     "rehearsal/index.mjs", "rehearsal/report.mjs", "rehearsal/portal.mjs", "plugins/connectors/index.js",
     "plugins/connectors/package.json", "plugins/hilog/overlay.yml", "plugins/desk/reply.mjs",
@@ -217,12 +223,15 @@ def desktop(files, arch):
             re.fullmatch(r"4\.1400\.\d+\.\d+", metadata["compilerFileVersion"]), "invalid desktop metadata")
     test_hash = metadata["testScriptSha256"]
     inputs = metadata["sourceSha256"]
-    require(isinstance(inputs, dict) and len(inputs) == 9 and inputs.get("shell/PaymentGo.Test.js") == test_hash
-            and all(HASH.fullmatch(value) and re.fullmatch(r"(?:shell|scripts)/[\w.-]+", key) for key, value in inputs.items()),
+    require(isinstance(inputs, dict) and set(inputs) == SOURCE_FILES and inputs["shell/PaymentGo.Test.js"] == test_hash
+            and all(isinstance(value, str) and HASH.fullmatch(value) for value in inputs.values()),
             "invalid compiler input digests")
     require(HASH.fullmatch(test_hash) and test_hash != SMOKE_TEST, "missing or smoke-only embedded test")
     exe = files["PaymentGo.exe"]
-    require(struct.pack("<IIII", 0xFEEF04BD, 0x10000, 2, 0) in exe, "unexpected executable file version")
+    major, minor, patch = map(int, VERSION.split("."))
+    # VS_FIXEDFILEINFO stores the version as two DWORDs: major.minor and patch.revision.
+    version = struct.pack("<IIII", 0xFEEF04BD, 0x10000, major << 16 | minor, patch << 16)
+    require(version in exe, "unexpected executable file version")
     require(digest(test_resource(exe)) == test_hash, "embedded test checksum mismatch")
     return test_hash
 

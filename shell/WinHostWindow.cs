@@ -21,10 +21,11 @@ namespace PaymentGo
         private readonly Label status;
         private WebView2 view;
         private ReviewPage page;
+        private WinPortalOwner portals;
         private NotifyIcon tray;
         private ContextMenuStrip trayMenu;
         private Icon trayImage;
-        private bool closing, confirming;
+        private bool closing, confirming, draining;
 
         protected override bool ShowWithoutActivation { get { return Program.Checking; } }
 
@@ -111,6 +112,7 @@ namespace PaymentGo
                 core.ProcessFailed += (sender, failure) => Fail("WebView2 进程异常（" + failure.ProcessFailedKind + "）。");
                 Program.Stage = "配置本地页面";
                 page.Configure(core, env);
+                portals = new WinPortalOwner(this, core, env, page, Program.Service);
                 Program.Stage = "验证本地服务";
                 await page.Authenticate(core);
                 if (closing) return;
@@ -319,8 +321,9 @@ namespace PaymentGo
                 if (closing) return;
                 if (image.Length < 64 || !page.IsHome(core.Source)) throw new InvalidDataException();
                 string filename = name + ".png";
+                var captured = await portals.CompositeAsync(image.ToArray());
                 using (var file = new FileStream(Path.Combine(Program.OutputFolder, filename), FileMode.CreateNew, FileAccess.Write))
-                    image.WriteTo(file);
+                    file.Write(captured, 0, captured.Length);
                 Program.Screenshots.Add(filename);
             }
             string reset = await core.ExecuteScriptAsync("window.__pgShot==='" + name + "'&&(window.__pgShot=null,true)");
@@ -346,11 +349,37 @@ namespace PaymentGo
             if (closing || IsDisposed) return;
             closing = true;
             monitor.Stop();
-            BeginInvoke(new Action(Close));
+            draining = true;
+            BeginInvoke(new Action(DrainAndClose));
+        }
+
+        private async void DrainAndClose()
+        {
+            try
+            {
+                // Shutdown must not wait on a WebView2 callback after Application.Run has returned.
+                // Stop admitting reads, seal the pipe, then release both controllers on their STA.
+                string previousStage = Program.Stage;
+                Program.Stage = "等待本机服务和窗口退出";
+                if (portals != null) { portals.Dispose(); portals = null; }
+                Program.Service.RequestStop();
+                if (view != null) { view.Dispose(); view = null; }
+                status.Text = "正在关闭工作台…";
+                status.Visible = true;
+                await Program.DrainAsync();
+                Program.Stage = previousStage;
+            }
+            catch (Exception error) { Program.RecordFailure(error); }
+            finally
+            {
+                draining = false;
+                if (!IsDisposed) Close();
+            }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            if (draining && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
             if (!closing && !Program.Checking && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
@@ -392,6 +421,7 @@ namespace PaymentGo
             {
                 closing = true;
                 monitor.Dispose();
+                if (portals != null) { portals.Dispose(); portals = null; }
                 if (tray != null)
                 {
                     tray.Visible = false;

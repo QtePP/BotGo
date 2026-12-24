@@ -19,7 +19,7 @@ if(!logs.includes(cspHash(source)))throw Error('Unexpected script digest')
 const embedded=logs.replace(source,()=>test).replace(cspHash(source),cspHash(test))
 for(const id of ['desk','hilog']){
  const input=id==='desk'?'client':'hilog-entry'
- const result=esbuild.buildSync({entryPoints:[resolve(root,'ui',input+'.mjs')],bundle:true,format:'iife',platform:'browser',target:'chrome122',loader:{'.css':'text'},charset:'utf8',write:false,define:{NI_PAGE:JSON.stringify(embedded)}})
+ const result=esbuild.buildSync({absWorkingDir:root,entryPoints:[resolve(root,'ui',input+'.mjs')],bundle:true,format:'iife',platform:'browser',target:'chrome122',loader:{'.css':'text'},charset:'utf8',write:false,define:{NI_PAGE:JSON.stringify(embedded)}})
  writeFileSync(resolve(root,'runtime/plugins',id,'client.js'),result.outputFiles[0].contents)
  console.log(id,input,result.outputFiles[0].contents.length)
 }

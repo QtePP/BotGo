@@ -16,12 +16,17 @@ function request(status,...args){
 test('the handoff plan lists exactly the supported inputs and gives each run a new challenge',()=>{
   const a=request(0,'plan','offline','PG-CHECK')
   const b=request(0,'plan','offline','PG-CHECK')
-  assert.equal(a.files.length,33)
+  assert.equal(a.files.length,36)
+  for(const name of ['runtime/portal-bridge.mjs','runtime/rehearsal/native.mjs','runtime/rehearsal/pipeline.mjs']) {
+    assert.ok(a.files.includes(name),name)
+  }
   assert.deepEqual(a.files,Array.from(new Set(a.files)).sort())
   assert.equal(a.source,b.source)
   assert.notEqual(a.challenge,b.challenge)
   const shell=request(0,'plan','shell','PG-CHECK')
-  assert.equal(shell.files.length,9)
+  assert.equal(shell.files.length,11)
+  assert.ok(shell.files.includes('shell/WinPortalPane.cs'))
+  assert.ok(shell.files.includes('shell/WinPortalOwner.cs'))
   assert.equal(shell.canRun,false)
   assert.equal(request(2,'run','shell','PG-CHECK',shell.challenge,shell.source).error,'USE_APPROVED_WINDOWS_BUILD')
   assert.equal(request(2,'plan','offline','../tmp').error,'USAGE')
@@ -37,6 +42,18 @@ test('input mismatch prevents launch and a new isolated snapshot runs the four r
   assert.equal(r.pass,23)
   assert.equal(r.fail,0)
   assert.equal(r.skipped,0)
+})
+
+test('the offline snapshot resolves all imports without adding separate spec files to its totals',()=>{
+  const p=request(0,'plan','offline','PG-OFFLINE')
+  assert.equal(p.files.filter(n=>n.endsWith('.test.mjs')).length,13)
+  assert.ok(!p.files.some(n=>n.endsWith('.spec.mjs')))
+  const r=request(0,'run',p.suite,p.job,p.challenge,p.source)
+  const skipped=process.platform==='win32'?1:0
+  assert.equal(r.tests,75)
+  assert.equal(r.pass,75-skipped)
+  assert.equal(r.skipped,skipped)
+  assert.equal(r.ok,true)
 })
 
 test('the reply validator rejects an earlier job, source drift and wrong Windows test totals',t=>{
@@ -57,4 +74,16 @@ test('the reply validator rejects an earlier job, source drift and wrong Windows
     {arch:'arm64'},{platform:'darwin'},{pass:75,skipped:0},{skipped:2},{exit:1},{cancelled:1},{skipReason:'other'},{fail:1}]){
     assert.equal(check({...valid,...patch},2).ok,false)
   }
+})
+
+test('the portal check runs with just the clone and Node, with no uncounted skips',()=>{
+  const result=request(0,'local','portal')
+  const plan=request(0,'plan','portal','PG-CLONE')
+  assert.equal(result.source,plan.source)
+  assert.equal(result.node,process.version)
+  assert.equal(result.tests,36)
+  assert.equal(result.pass,36)
+  assert.equal(result.skipped,0)
+  assert.equal(result.fail,0)
+  assert.equal(request(2,'local','portal','extra').error,'USAGE')
 })

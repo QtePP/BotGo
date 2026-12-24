@@ -1,4 +1,5 @@
 /** Start the pinned public DSH web profile in this isolated review runtime only. */
+import { portalBridge } from './portal-bridge.mjs';
 import { dirname,join,resolve,isAbsolute } from 'node:path';
 import { mkdirSync,existsSync,lstatSync,realpathSync,readFileSync,copyFileSync } from 'node:fs';
 import { fileURLToPath,pathToFileURL } from 'node:url';
@@ -77,12 +78,16 @@ async function boot(){
   let stopping=false;
   function stop(){
     if(stopping)return;stopping=true;
+    // Receipt of the parent's stop command is distinct from the process exit code.
+    if(ready&&process.stdout.writable)stdout('{"type":"stopping"}\n');
     if(process.listenerCount('SIGTERM'))process.emit('SIGTERM');
     else process.exit(0);
   }
-  let input='';
-  process.stdin.setEncoding('utf8').on('data',data=>{input=(input+data).slice(-64);if(input.includes('stop\n')||input.includes('stop\r\n'))stop()});
-  process.stdin.on('end',stop);
+  const bridge=portalBridge({write:stdout,stop});
+  Object.defineProperty(globalThis,Symbol.for('paymentgo.portal.read'),{value:bridge.read});
+  process.stdin.setEncoding('utf8').on('data',bridge.receive);
+  process.stdin.on('end',bridge.shutdown).on('error',bridge.shutdown);
+  process.stdout.on('error',bridge.shutdown);
   const {runCli}=await import(pathToFileURL(cli).href);
   await runCli();
 }

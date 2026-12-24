@@ -1,5 +1,5 @@
 (() => {
-  // paymentgo/ui/hilog-entry.mjs
+  // ui/hilog-entry.mjs
   window.__ModuleLoader__.load({
     id: "@paymentgo/hilog",
     factory(require2) {

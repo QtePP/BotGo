@@ -8,7 +8,8 @@ import {
   transferEvidence, draftReceipt, renderTransfer,
 } from '../modules/transfer.mjs'
 
-const now = Date.now()
+// The timestamp deliberately contains "-7xxx-" before the actual UUID version field.
+const now = 0x01a2a6f27bd8
 const desk = () => ({ ...structuredClone(seed()), transfer: makeTransfer() })
 const key = state => pairingCode(state.transfer)
 const pg = state => state.items.find(row => row.id === 'PG-251')
@@ -49,9 +50,12 @@ test('only exact, unexpired PGX1 messages addressed to this installation can be 
   assert.equal(inspectTransfer(b, raw, now - 1).error, 'time')
   assert.equal(inspectTransfer(b, raw, now + 86400000).error, 'time')
   assert.equal(inspectTransfer(b, raw, now).kind, 'H')
+  const versionAt = raw.lastIndexOf('.') + 1 + 14
+  assert.equal(raw[versionAt], '7')
+  const wrongVersion = raw.slice(0, versionAt) + '4' + raw.slice(versionAt + 1)
   for (const value of [null, {}, 'PGX1', raw + '\n', ' ' + raw, raw + '.credentials', raw.toLowerCase(),
     raw.replace('PG-251', 'PG-252'), raw.replace('.H.', '.X.'), raw.replace('PGX1', 'PGX2'),
-    raw.replace(/-7([0-9a-f]{3})-/, '-4$1-'), '<img onerror=alert(1)>', 'x'.repeat(5000)]) {
+    wrongVersion, '<img onerror=alert(1)>', 'x'.repeat(5000)]) {
     assert.equal(inspectTransfer(b, value, now).error, 'format')
   }
   assert.equal(acceptTransfer(b, raw, '', live, now).error, 'review')

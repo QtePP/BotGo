@@ -1,3 +1,5 @@
+import { acceptsSummary, axes, counterexample, inspection, reviewExperience } from './experience.mjs'
+
 /** Local examples. Only these synthetic executions have a successful run ID. */
 const samples = [
   {
@@ -156,6 +158,40 @@ function input(ctx, field, label, value, hint = '', multiline = false, required 
     : `<input ${attributes} value="${ctx.esc(value)}">`}</label>`
 }
 
+function reviewResult(ctx, selection, extra = false) {
+  const { grade, proof, reason, summary } = reviewExperience(selection)
+  if (!summary) return `<strong class="cse-warn">仅暂停本次复用 · ${ctx.esc(reason)}</strong>
+    <p>知识等级 ${grade} 保留，可人工查阅。补齐该组合的证据后再复核。</p>`
+  const packet = extra ? JSON.stringify({ ...JSON.parse(summary), rawLog: '' }) : summary
+  const accepted = acceptsSummary(packet, selection)
+  return `<strong>合成组合匹配 · ${proof}</strong>
+    <p class="${accepted ? '' : 'cse-warn'}">${accepted ? '本地接收端复核通过' : '本地接收端拒绝摘要'}</p>
+    <code>${ctx.esc(packet)}</code>`
+}
+
+function experiencePanel(ctx, row) {
+  if (row?.id !== 'CASE-251' || row.version !== 2 || !samples.includes(row)) return ''
+  const initial = Object.fromEntries(axes.map(({ key, min }) => [key, min]))
+  return `<details class="cse-inset cse-review" data-cse-review>
+    <summary>AI 卡片 · 版本复核演练</summary>
+    <p class="pg-sub">仅合成样例，真机未实测。全程离线，不上传，不参与自动推荐。</p>
+    <p><span class="cse-id">${inspection.leaf}</span> · 知识等级 ${inspection.grade} · ${inspection.method}</p>
+    <div class="cse-axes">${axes.map(({ key, label, min, max, outside }) => `<label class="cse-field">
+      <span>${label} · ${min} – ${max}</span>
+      <select class="pg-input" data-cse-select="review" data-cse-axis="${key}">
+        ${[min, max, outside, ''].map(value => `<option value="${value}">${value || '未知'}</option>`).join('')}
+      </select></label>`).join('')}</div>
+    <div class="pg-sub">三项都选下限或都选上限，有合成记录。只切换一项可查看未验证组合。</div>
+    <div data-cse-verdict role="status">${reviewResult(ctx, initial)}</div>
+    <label class="cse-check"><input type="checkbox" data-cse-select="review" data-cse-extra>模拟向白名单摘要加原日志字段（空值）</label>
+    <details><summary>反例 · 仅供人工查阅</summary>
+      ${info(ctx, '已证伪路径', counterexample.path, 'cse-warn')}
+      ${info(ctx, '触发条件', counterexample.trigger)}
+      ${info(ctx, '可行替代', counterexample.alternative)}
+    </details>
+  </details>`
+}
+
 function caseDetails(ctx, row) {
   const { state, ui: { cases: ui }, esc: e } = ctx
   const history = versions(state).filter(entry => entry.id === row.id).reverse()
@@ -182,6 +218,7 @@ function caseDetails(ctx, row) {
     <div class="cse-notes">${info(ctx, row.runId ? '样例证据' : '复核记录', row.evidence)}${info(ctx, '适用边界', row.scope, 'cse-warn')}</div>
     <div class="cse-actions">${button(ctx, 'issue', row.issueId, 'link', row.issueId)}${sessionButton(ctx, source)}${button(ctx, 'tree', '查看专家树', 'branch', row.issueId)}${button(ctx, 'ontology', '本体关联', 'layers', row.id)}</div>
     ${links.length ? `<div class="cse-actions"><span class="pg-sub">从本版创建</span>${links.map(link => button(ctx, 'issue', link.issueId, 'right', link.issueId)).join('')}</div>` : ''}
+    ${experiencePanel(ctx, row)}
   </article>`
 }
 
@@ -269,6 +306,7 @@ function treePage(ctx) {
         <span class="pg-sub">缺少结论、证据或下级验收时保留未知。修改分支后，上级需重新验收。</span>
         <div class="cse-actions"><button class="pg-btn primary" data-cse-confirm="summary">${node.parent ? '保存并回传上级' : '保存汇总'}</button></div>
        </form>
+       ${item.id === 'PG-251' && node.id === 'N2' && node.kind === 'check' && !group.length ? experiencePanel(ctx, row) : ''}
       </article>
     </section><p class="pg-sub cse-footer">这里按 Issue 手动拆分和验收，未调用专家模型或读取 DSH 会话正文。</p>`
 }
@@ -517,6 +555,12 @@ function act(ctx, control) {
 function change(ctx, target) {
   const { state, ui: { cases: ui } } = ctx
   switch (target.dataset.cseSelect) {
+    case 'review': {
+      const panel = target.closest('[data-cse-review]')
+      const selection = Object.fromEntries(axes.map(({ key }) => [key, panel.querySelector(`[data-cse-axis="${key}"]`).value]))
+      panel.querySelector('[data-cse-verdict]').innerHTML = reviewResult(ctx, selection, panel.querySelector('[data-cse-extra]').checked)
+      return
+    }
     case 'version': return show(ctx, { version: Number(target.value) })
     case 'case': return show(ctx, { id: target.value, version: 0 })
     case 'issue': return show(ctx, { issueId: target.value, nodeId: '' })

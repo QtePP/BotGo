@@ -8,13 +8,14 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("PaymentGo")]
 [assembly: AssemblyProduct("PaymentGo")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyFileVersion("0.2.1.0")]
 
 namespace PaymentGo
 {
@@ -37,6 +38,8 @@ namespace PaymentGo
         internal static int Blocked;
         internal static EventWaitHandle Reopen;
         private static bool browserExited, removed, ownsTestRoot;
+        private static Task shutdown;
+        private static long nodeWaitMs, browserWaitMs;
         private static bool standardTest, guardRejected, guardClean, recoveryJobReaped;
         private static RuntimeJob guardProbe;
         private static bool restartRequested;
@@ -177,7 +180,7 @@ namespace PaymentGo
         private static bool RoundPassed()
         {
             return Failure == null && Loaded && InPrivate && Isolated && Passed(Result)
-                && Service.StopSent && Service.Exited && Service.ExitCode == 0 && Service.JobEmpty && !Service.Forced
+                && Service.StopSent && Service.StopObserved && Service.Exited && Service.ExitCode == 0 && Service.JobEmpty && !Service.Forced
                 && browserExited;
         }
 
@@ -217,7 +220,8 @@ namespace PaymentGo
         private static object CleanupStatus()
         {
             return new {
-                stopSent = Service.StopSent, nodeExited = Service.Exited, nodeExitCode = Service.ExitCode,
+                stopSent = Service.StopSent, stopObserved = Service.StopObserved,
+                nodeWaitMs, browserWaitMs, nodeExited = Service.Exited, nodeExitCode = Service.ExitCode,
                 forced = Service.Forced, interrupted = Service.Interrupted, jobEmpty = Service.JobEmpty, browserExited = browserExited,
                 rootRemoved = removed
             };
@@ -229,10 +233,19 @@ namespace PaymentGo
             return data != null && data.TryGetValue("restart", out value) && true.Equals(value);
         }
 
+        // One shutdown task per owned round. Normal closing awaits it while the STA is pumping.
+        // Startup failures and system shutdowns also join it before releasing the root lock.
+        internal static Task DrainAsync()
+        {
+            return shutdown ?? (shutdown = Task.Run((Action)StopOwnedProcesses));
+        }
+
         private static void RunRound()
         {
+            shutdown = null;
+            nodeWaitMs = browserWaitMs = 0;
             try { RunWindow(); }
-            finally { StopOwnedProcesses(); }
+            finally { DrainAsync().GetAwaiter().GetResult(); }
         }
 
         // The mutex and exclusive owner file remain held. Only the test's workspace and
@@ -279,6 +292,7 @@ namespace PaymentGo
 
         private static void StopOwnedProcesses()
         {
+            var elapsed = Stopwatch.StartNew();
             try
             {
                 Service.Dispose();
@@ -286,8 +300,12 @@ namespace PaymentGo
                     Failure = Failure ?? "本地服务未正常退出。重新打开后请检查最后一项任务的状态。";
             }
             catch (Exception error) { RecordFailure(error); }
+            nodeWaitMs = elapsed.ElapsedMilliseconds;
             if (Browser == null) return;
+            elapsed.Restart();
             using (Browser) browserExited = Browser.WaitForExit(6000);
+            browserWaitMs = elapsed.ElapsedMilliseconds;
+            if (!Checking && !browserExited) Failure = Failure ?? "浏览器退出尚未确认，请先检查正在运行的窗口。";
         }
 
         private static void Cleanup()

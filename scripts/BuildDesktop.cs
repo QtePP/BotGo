@@ -10,9 +10,10 @@ using System.Web.Script.Serialization;
 
 internal static class BuildDesktop
 {
-    private const string Version = "0.2.0";
+    private const string Version = "0.2.1";
     private static readonly string[] Sources = {
-        "PaymentGo.cs", "WinHostJob.cs", "WinHostWindow.cs", "WinHostPage.cs", "WinHostPair.cs"
+        "PaymentGo.cs", "WinHostJob.cs", "WinHostWindow.cs", "WinHostPage.cs", "WinHostPair.cs",
+        "WinPortalPane.cs", "WinPortalOwner.cs"
     };
     private const string WebViewVersion = "1.0.4402.50";
     private const string WebViewHash = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b";

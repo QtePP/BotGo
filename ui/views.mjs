@@ -13,7 +13,7 @@ import {renderDesigner} from '../modules/designer.mjs';
 import {renderTransfer} from '../modules/transfer.mjs';
 
 const attrs=val=>'data-val="'+esc(val)+'"';
-const subtitle={agent:'本机对话 · 需求与案例路由',overview:'先处理需要你判断的事项，其他需求按阶段跟进。',todos:'本人汇报、协作回复与待决事项',portals:'本地门户库与多标签演练',studio:'原型版本、产品需求与交接',cases:'已验证的方法与本地候选',ops:'DSH 会话、Bot 和模型用量'};
+const subtitle={agent:'本机对话 · 需求与案例路由',overview:'先处理需要你判断的事项，其他需求按阶段跟进。',todos:'本人汇报、协作回复与待决事项',portals:'门户库、原生流水线与真机演练',studio:'原型版本、产品需求与交接',cases:'已验证的方法与本地候选',ops:'DSH 会话、Bot 和模型用量'};
 const localTime=t=>Number.isFinite(t)&&t>0?new Date(t).toLocaleTimeString('zh-CN',{hour12:false}):'';
 const key=id=>String(id||'').replace(/^session-/,'').slice(0,8);
 const names={'turn/start':'回合开始','turn/end':'回合结束','agent/inbox/spliced':'输入已接收','tool/call':'请求工具','tool/result':'工具回执','agent/error':'运行异常','user/message':'用户消息','assistant/message':'助手回复','approval/asked':'等待审批','approval/decided':'审批决定','step/start':'步骤开始','step/end':'步骤结束','session/title':'会话标题','session/created':'创建会话'};
@@ -24,6 +24,15 @@ Object.assign(status,{'allowed-once':'允许一次',rejected:'拒绝',unavailabl
 function rowsFor(live,ctx){
  return live.sessions.map(s=>({...s,activity:live.trace.filter(e=>e.session===s.id)}))
   .filter(s=>s.bound||s.id===ctx.state.personal||!s.blank||s.activity.length>0);
+}
+function nativeDetail({nativeProof:p}){
+ if(!p)return '';
+ const source={active:'可见原生页',retained:'保留的原生页','fixture-api':'合成接口'}[p.source];
+ const status={success:'成功',failed:'失败',running:'运行中'}[p.status];
+ return `<div class="np-trace"><strong>${esc(source)} · ${esc(p.issueId)}</strong>
+   <span>${esc(p.pipelineId)} · ${esc(status)}</span>
+   ${p.instanceId?`<span>页面 ${esc(p.instanceId.slice(0,8))}</span>`:`<span>${esc(p.repository)} · ${esc(p.evidenceId)} ${esc(p.failureReason)}</span>`}
+   <code>回合 ${esc(p.turnId)} · 本地回执 ${esc(p.localReceiptId.slice(0,13))}</code></div>`;
 }
 function runHTML(ctx,limitTo){
  const info=ctx.live();
@@ -45,7 +54,7 @@ function runHTML(ctx,limitTo){
    <h3>${esc(current.title)}</h3>
    <div class="pg-row pg-wrap pg-sub">${esc(current.bound||'个人工作区')}${current.receiver?' · 接收方':''}　·　${current.running?'运行中':'空闲'}　·　最近 ${timeline.length} 条元数据
      <span class="pg-grow"></span>${action('refreshRun','更新记录','refresh','quiet',attrs(current.id))}</div>
-   <div class="pg-timeline">${timeline.length?timeline.map(e=>`<div class="pg-evt"><time>${esc(localTime(e.at))}</time><b>${esc(names[e.type]||e.type)}</b><span>${esc(e.tool||e.type)}</span><em>${esc(status[e.status]||e.status||'')}</em></div>`).join(''):'<p class="pg-sub">尚未收到会话事件。请从原对话发送第一条消息。</p>'}</div>
+   <div class="pg-timeline">${timeline.length?timeline.map(e=>`<div class="pg-evt"><time>${esc(localTime(e.at))}</time><b>${esc(names[e.type]||e.type)}</b><span>${esc(e.tool||e.type)}</span><em>${esc(status[e.status]||e.status||'')}</em></div>${nativeDetail(e)}`).join(''):'<p class="pg-sub">尚未收到会话事件。请从原对话发送第一条消息。</p>'}</div>
   </section></div>`;
 }
 export function showRun(host,ctx,item){
@@ -100,12 +109,12 @@ function agent(host,ctx){
     ${state.items.map(r=>`<option value="${esc(r.id)}" ${matched===r?'selected':''}>${esc(r.id)} · ${esc(r.title)}</option>`).join('')}
    </select>
    <span class="pg-grow"></span><span class="pg-sub">本地演练模型</span>
-   ${data.resume?action('exitReply','取消续接'):''}
+   ${data.resume?action('exitReply','取消续接'):data.pin?action('cancelPortal','取消核对'):''}
    ${action('submit',data.resume?'确认发送到原会话':'发送','send','primary')}
   </div>
  </div>
  <div class="pg-route" data-route></div>
- <div class="pg-asks">${data.resume?'':['汇报进度','读取演练','写入演练','长回复'].map(x=>action('example',x,null,'',attrs(x))).join('')}</div>
+ <div class="pg-asks">${data.resume||data.pin?'':['汇报进度','读取演练','写入演练','长回复','查询最近流水线 PG-252'].map(x=>action('example',x,null,'',attrs(x))).join('')}</div>
  <section class="pg-two">
    <div class="pg-card pg-small-panel"><div class="pg-row"><h3>需要我处理</h3><span class="pg-grow"></span>${action('todos','全部','right','quiet')}</div>${lists.slice(0,4).map(r=>`<button type="button" data-issue="${esc(r.id)}"><span class="pg-code">${r.id}</span><b>${esc(r.next)}</b>${icon('right',13)}</button>`).join('')||'<p>本机没有待决项。</p>'}</div>
    <div class="pg-card pg-small-panel"><div class="pg-row"><h3>最近对话</h3><span class="pg-grow"></span>${action('ops','运行中心','right','quiet')}</div>${sessions.slice(0,4).map(s=>`<button data-pg-action="openSession" data-val="${esc(s.id)}"><span class="pg-code">${esc(s.bound||'个人')}</span><b>${esc(s.title)}</b>${icon('right',13)}</button>`).join('')||'<p>发送后，回复与审批会在官方对话中显示。这里只列本机已有会话。</p>'}
@@ -114,6 +123,7 @@ function agent(host,ctx){
  <p class="pg-sub pg-explain">发送只进入本机 DSH。回复由本地规则生成，读写演练使用内存计数器，不会发给同事。</p>
  </div>`;
  const sel=host.querySelector('#pg-target'),ask=host.querySelector('#pg-ask');
+ if(data.pin){sel.disabled=true;ask.readOnly=true;}
  if(data.resume){sel.value=data.resume.issueId;sel.disabled=true;ask.readOnly=true;}
  const target=()=>{
    if(data.resume){
@@ -144,6 +154,9 @@ function agent(host,ctx){
    data.draft=ask.value;data.id=sel.value;
    host.querySelector('[data-route]').innerHTML=r===false?`<span class="pg-bad">需求编号不唯一或不存在，请明确选择目标</span>`:`<div class="pg-row pg-wrap">${icon('branch',14)} <b>${r?esc(r.id+' · '+r.title):'个人工作区'}</b><span>${(r?r.sessionId:state.personal)?'继续原会话':'发送时创建独立会话'}</span>
    ${c?action('case-ref','参考 '+c.id,'book','quiet',attrs(c.id)):''}</div>`;
+   if(data.pin&&r!==false){
+     host.querySelector('[data-route]').innerHTML='<span class="pg-pill">仅核对原生标签</span> '+esc(data.id+' · 实例 '+data.pin.instanceId.slice(0,8))+'　关闭或重开后请重新发起';
+   }
    if(data.assignment&&r!==false){
      const card=state.studio?.cards?.find(c=>c.id===data.assignment);
      host.querySelector('[data-route]').innerHTML='<span class="pg-pill">模拟接收方</span> '+esc(sel.value)+' · '+(card?.receiverSessionId?'回到接收方原会话':'发送时建立独立接收会话')+'　<button type="button" class="pg-btn quiet" data-pg-action="exitHandoff">退出接收方</button>';
@@ -152,7 +165,7 @@ function agent(host,ctx){
  }
  ask.oninput=sel.onchange=route;route();renderRefresh(host,ctx);
  host.querySelectorAll('[data-pg-action=example]').forEach(b=>b.onclick=()=>{ask.value=b.dataset.val;route();ask.focus()});
- function send(){const r=target();if(r===false||!ask.value.trim())return;void ctx.start(r?.id||'',ask.value.trim(),data.assignment,data.resume)}
+ function send(){const r=target();if(r===false||!ask.value.trim())return;void ctx.start(r?.id||'',ask.value.trim(),data.assignment,data.resume,data.pin)}
  host.querySelector('[data-pg-action=submit]').onclick=send;
  ask.onkeydown=e=>{if(!data.resume&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
 }
@@ -160,10 +173,10 @@ function agent(host,ctx){
 function sections(host,ctx,key){
  const tools=key==='studio';
  const tab=tools?(ctx.ui.studioSection||'prototype'):(ctx.ui.portalSection||'library');
- const menu=tools?[['prototype','产品需求与交接','studio'],['designer','AI 卡片设计','layers'],['transfer','双端联调','branch']]:[['library','多标签工作台','grid'],['devices','鸿蒙设备与自动化','phone']];
+ const menu=tools?[['prototype','产品需求与交接','studio'],['designer','AI 卡片设计','layers'],['transfer','双端联调','branch']]:[['library','门户库 · 多标签','grid'],['native','原生门户','monitor'],['devices','鸿蒙设备与自动化','phone']];
  host.innerHTML=`<div class="pg-subnav">${seg(menu,tab,tools?'studioSection':'portalSection')}</div><div data-section="${tab}"></div>`;
  const body=host.querySelector('[data-section]');
- const view={prototype:renderStudio,designer:renderDesigner,library:renderPortals,devices:renderDevices,transfer:renderTransfer}[tab];
+ const view={prototype:renderStudio,designer:renderDesigner,library:renderPortals,native:ctx.nativePortals.mount,devices:renderDevices,transfer:renderTransfer}[tab];
  view(body,ctx);
 }
 export function showPage(host,ctx,key){
@@ -207,6 +220,7 @@ export function showPage(host,ctx,key){
    if(a==='designer'){ui.studioSection='designer';ui.designer={id:v};ctx.go('studio');return}
    if(a==='team'){ui.team={id:v};ctx.go('ops',{tab:'team'});return}
    if(a==='tab'){ui.issueTab=v;ctx.render();const c=host.querySelector('.pg-drawer-scroll');if(c)c.scrollTop=0;return}
+   if(a==='cancelPortal'){ui.agent={id:ui.agent.id,draft:''};ctx.render();return}
    if(a==='exitReply'){ui.agent={id:'',draft:''};ctx.go('todos',{tab:'relay'});return}
    if(a==='exitHandoff'){ui.agent={id:ui.agent.id,draft:''}; ctx.render();return}
    if(a==='view'){ui.view=v;ctx.render();return}
@@ -227,7 +241,16 @@ export function showPage(host,ctx,key){
    if(a==='openDsh'){ctx.openDsh();return}
    if(a==='chat'){await ctx.chat(v);return}
    if(a==='openSession'){ui.layer=null;ui.issue=null;ctx.openDsh(v);return}
-   if(a==='selectRun'){ui.liveId=v;ui.traceDetail=null;ctx.render();return}
+   if(a==='selectRun'){
+     ui.liveId=v;ui.traceDetail=null;ctx.render();
+     try{
+       const rows=await ctx.getTrace(v)
+       if(ui.liveId===v&&host.isConnected&&host.dataset.pgApp===key){
+         ui.traceDetail={id:v,rows:rows.trace};renderRefresh(host,ctx)
+       }
+     }catch{ctx.toast('详细回执暂不可用，保留已收到的事件')}
+     return
+   }
    if(a==='refreshRun'){
      try{const rows=await ctx.getTrace(v);ui.traceDetail={id:v,rows:rows.trace};ctx.render()}
      catch{ctx.toast('读取本机轨迹失败，已保留当前记录')}return;

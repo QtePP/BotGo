@@ -4,6 +4,7 @@ import { REPORT, formatReport } from './report.mjs'
 import { briefingFocus, extraQueries } from './briefing.mjs'
 import { HANDOFF, handoffCommand, formatHandoff, handoffRefusal } from './handoff.mjs'
 import { PORTAL, portalCommand, formatPortal, portalRefusal } from './portal.mjs'
+import { planNativeReply } from './native.mjs'
 
 export const PROVIDER = 'paymentgo-local'
 export const MODEL = 'paymentgo-rehearsal'
@@ -70,13 +71,15 @@ function renderResult(tool, message, input) {
 }
 
 /** Select one response from durable user input, ignoring all context injected by plugins. */
-export function planReply({ messages, tools, purpose }) {
+export function planReply(options, native) {
+  const { messages, tools, purpose } = options
   if (purpose !== undefined) return { text: 'PaymentGo 本地演练' }
   const isHuman = message => message.role === 'user' && message.source?.kind === 'user'
   const position = messages.findLastIndex(isHuman)
   if (position < 0) return { text: '本地演练等待用户输入。' }
   const current = messages[position]
   const input = plainText(current)
+  if (/读取原生门户|查询最近流水线/.test(input)) return planNativeReply(options, position, native)
   const portal = portalCommand.exec(input)
   if (!portal && input.startsWith('核对门户')) return { text: '请指定一个需求编号，例如「核对门户 PG-251」。' }
   const handoff = handoffCommand.exec(input)
@@ -130,10 +133,10 @@ export function planReply({ messages, tools, purpose }) {
 }
 
 /** Produce DSH content deltas. A stopped stream cannot emit a subsequent successful finish. */
-export async function* streamReply(options) {
+export async function* streamReply(options, native) {
   const { signal } = options
   signal?.throwIfAborted()
-  const reply = planReply(options)
+  const reply = planReply(options, native)
   if (reply.tool) {
     const { tool: name, id, arguments: args = '{}' } = reply
     yield { type: 'block-start', index: 0, blockType: 'tool-call' }

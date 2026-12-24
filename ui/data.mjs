@@ -1,4 +1,4 @@
-export const build='0.2.0';
+export const build='0.2.1';
 export const pages={agent:'SuperAgent',overview:'交付概览',todos:'我的待办',portals:'快捷入口',studio:'原型工坊',cases:'案例回流',ops:'运行中心'};
 export const stages={discover:'澄清与原型',design:'方案设计',build:'开发实现',verify:'测试验证',release:'交付回看'};
 export const stageKeys=Object.keys(stages);

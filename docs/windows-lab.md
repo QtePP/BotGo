@@ -15,11 +15,15 @@ node scripts/windows-lab.mjs plan offline PG-CHECK-001 > plan.json
 
 ## 2. Windows 在隔离副本执行
 
-Windows 端需要 Node 24.24.0 x64。只读取指定提交下的 `scripts/windows-lab.mjs` 和 files 列出的路径。保留 LF 和原始文件编码。先用独立命令核对运行器摘要与 Mac 发出的 runner 完全一致，再运行。命令中的三个值取自同一份 plan。
+Windows 端需要 Node 24.24.0 x64。只读取指定提交下的 `scripts/windows-lab.mjs` 和 files 列出的路径。保留 LF 和原始文件编码。先用独立命令核对运行器摘要与 Mac 发出的 runner 完全一致，再运行。在 Windows 端把本次计划保存为测试目录中的 plan.json。以下示例按计划核对运行器，只有预先确认计划来源可信才执行。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\scripts\windows-lab.mjs
-node scripts/windows-lab.mjs run offline PG-CHECK-001 <challenge> <source>
+$plan = Get-Content -LiteralPath .\plan.json -Raw -Encoding UTF8 | ConvertFrom-Json
+$hash = (Get-FileHash -Algorithm SHA256 .\scripts\windows-lab.mjs).Hash
+if ($hash -ne $plan.runner) { throw 'Unexpected runner' }
+$result = & node .\scripts\windows-lab.mjs run $plan.suite $plan.job $plan.challenge $plan.source
+if ($LASTEXITCODE -ne 0) { throw 'Validation failed' }
+$result | Set-Content -LiteralPath .\reply.json -Encoding UTF8
 ```
 
 命令先核对清单，再在临时目录写入已核对的测试输入副本。子进程只触发明确列出的测试，不执行启动脚本和联网测试。即使返回失败也要原样报告阶段，禁止改写测试、推测结果或自行重试不明确的外部动作。若传输通道把图标读成文本，使用同一提交内的 `scripts/icon.mjs` 在临时目录生成，按 Git 原件逐字节核对后再编译。
@@ -35,4 +39,4 @@ node --test scripts/windows-lab.spec.mjs
 
 核验时比对当前文件、运行器、任务、挑战值、目标平台、Node 版本和计数。其他任务、其他版本、变更后的工作目录和非预期跳过均不能验收。当前 `replies` 为 23 项，`offline` 在 Windows 为 74 项通过、0 失败、1 项按平台跳过。跳过的用例检查 SQLite 辅助文件符号链接，仍需在其他系统覆盖。
 
-一条匹配的 JSON 只能证明字段与本次计划一致，不能证明回复身份、独立运行事实或代码完整安全。务必保留原会话中的实际命令与结果。挑战值用于关联，不是授权或签名。对同一计划重复验证不产生新任务。Node 的通过记录和 WebView2 桌面的自测记录分开保存。
+一条匹配的 JSON 只能证明字段与本次计划一致，不能证明回复身份、独立运行事实或代码完整安全。务必保留原会话中的实际命令与结果。挑战值用于关联，不是授权或签名。对同一计划重复验证不产生新任务。每次使用独立空目录，避免覆盖旧回执。Node 的通过记录和 WebView2 桌面的自测记录分开保存。

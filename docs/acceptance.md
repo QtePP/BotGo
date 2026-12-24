@@ -1,5 +1,7 @@
 # PG-WIN-01 评审记录
 
+这是此前从源码组包的历史记录。云机的运行时检查和后续验收见 [PG-WIN-02](cloud-validation.md)。
+
 本次验证的应用提交为 `1e5051d1765e09e284f922e175bf8163cbbfff04`。后续仅补充回归用例和交付说明。上游为 [DeepSeek Harness e018ed8b](https://github.com/deepseek-ai/deepseek-harness/tree/e018ed8b99eca2bef24dcd5299146e4e9ab002c4) 的 0.4.0-alpha.1。上游预览代码与本地适配均需另行通过企业准入。
 
 ## 已复核
@@ -19,7 +21,7 @@
 
 ## 未验证及限制
 
-- 云机可使用交互式桌面、Node 22.24.0、PowerShell 5.1 与 .NET Framework 4.8。Bot 连接器能读到应用提交。该 Windows 云机尚无私有仓只读授权，未发现已注册的 WebView2 Evergreen 和可用于独立探测的 SDK Loader，未运行完整桌面包。仓库权限和云机权限分别管理。
+- 云机可使用交互式桌面、Node 22.24.0、PowerShell 5.1 与 .NET Framework 4.8。Bot 连接器能读到应用提交。当时云机的 Git 客户端没有私有仓直接访问权，未发现已注册的 WebView2 Evergreen 和可用于独立探测的 SDK Loader，未运行完整桌面包。仓库权限和云机权限分别管理。
 - 本地 Windows 的脚本执行策略阻止了 `Test-Desktop.ps1`，没有修改此策略。上述整包结果来自 ZIP 摘要、文件校验与 EXE 自带测试模式。自测有程序驱动的演练审批及测试缩放，未验收真人授权或托盘操作。
 - 没有连接真实企业私聊、身份、模型代理、门户、测试服务或实物设备。完整企业订单和正式历史迁移不在此次测试内。内网另行验证员工身份、消息投递、设备状态机、补读/回写、签名和回滚。
 

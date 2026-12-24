@@ -23,7 +23,7 @@ Windows 私有联调版 0.2.0。独立 WinForms 窗口加载 WebView2，使用 [
 
 ## 核验与构建
 
-[联调实测与缺口](docs/acceptance.md) · [云 Windows 核验](docs/cloud-windows.md) · [官方源码](docs/upstream.md) · [Windows 依赖](docs/windows-source.md) · [桌面构建](docs/build.md) · [插件接口](docs/connectors.md)
+[云端 x64 联调](docs/cloud-validation.md) · [Windows 双向回执](docs/windows-lab.md) · [Parallels 实测](docs/acceptance.md) · [完整包复测](docs/cloud-windows.md) · [官方源码](docs/upstream.md) · [Windows 依赖](docs/windows-source.md) · [桌面构建](docs/build.md) · [插件接口](docs/connectors.md)
 
 已提交浏览器插件的运行文件和构建源。只跑离线纯逻辑测试可使用已有的 Node 24.24.0，在项目根目录执行以下命令。
 

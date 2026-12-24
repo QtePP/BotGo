@@ -202,11 +202,17 @@ test('the local endpoints reserve once and return only event-backed runs after r
   const {tmpdir}=await import('node:os')
   const {Readable}=await import('node:stream')
   const dir=mkdtempSync(join(tmpdir(),'pg-receipt-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
   const host='127.0.0.1:23010'
   const origin='http://'+host
   const routes=new Map()
   let append,close
+  t.after(()=>{
+    try{
+      if(typeof close==='function')close()
+    }finally{
+      rmSync(dir,{recursive:true,force:true})
+    }
+  })
   const activate=()=>{
     const old=new Map(['PG_REVIEW_ROOT','DSH_HOME'].map(k=>[k,process.env[k]]))
     try{
@@ -232,7 +238,6 @@ test('the local endpoints reserve once and return only event-backed runs after r
     return {status,body}
   }
   activate()
-  t.after(()=>close())
   const value={schema:1,...stateOf()}
   value.items.forEach(item=>item.title='synthetic')
   const initial=await request('save',{value,rev:0})

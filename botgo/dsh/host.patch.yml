@@ -1,0 +1,12 @@
+# Explicit extension of the isolated web profile. No registration in UAT.
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: false
+    surfaceContext: false
+- id: tool-registry-native
+  config:
+    allow: [paymentgo_inspect, paymentgo_increment, paymentgo_report, paymentgo_handoff, paymentgo_portal, paymentgo_portal_native_read, botgo_browser_step]
+- insert:
+    - id: botgo-dsh-wire
+      name: './host-plugin.mjs'

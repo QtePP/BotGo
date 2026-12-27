@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';base-uri 'none';form-action 'none';script-src 'unsafe-inline';style-src 'unsafe-inline'">
+<title>BotGo · 合成校样</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f4ef;color:#253530;font:17px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+header{height:76px;display:flex;align-items:center;border-bottom:1px solid #dddcd5;padding:0 5.5%;gap:12px;background:#fffefa;font-size:19px}
+header i{background:#244c41;color:#fff;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;font-weight:800;font-style:normal;font-family:Georgia}
+small{font:16px ui-monospace,monospace;color:#576960;margin-left:auto}
+main{margin:37px auto;width:82%;max-width:625px}
+h1{font-size:28px;margin:0 0 22px;letter-spacing:.05em}
+label{display:block;font-weight:600;font-size:16px;margin:0 0 8px}
+textarea{width:100%;height:144px;resize:none;background:white;border:1px solid #c2c9c3;border-radius:10px;padding:18px;color:#17362e;font:21px/1.55 system-ui;outline-color:#207560}
+p{display:flex;justify-content:space-between;margin:8px 0;color:#68776f;font-size:15px}
+aside{margin-top:24px;display:flex;align-items:center;gap:10px;background:#e5ebe3;color:#38624a;padding:14px 18px;border-radius:9px}
+aside em{display:block;width:9px;height:9px;background:#538260;border-radius:50%}
+</style>
+<header><i>B</i><strong>文案校样</strong><small id="mark"></small></header>
+<main>
+<h1>核对发布说明</h1>
+<label for="note">说明正文</label>
+<textarea id="note" maxlength="120" autocomplete="off" spellcheck="false" placeholder="等待生成草稿"></textarea>
+<p><span>本页仅处理合成数据</span><span id="count">0 / 120</span></p>
+<aside><em></em><span id="state">尚未提交</span></aside>
+</main>
+<script>
+'use strict'
+const marker=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('')
+const edit=document.getElementById('note')
+const state=document.getElementById('state')
+document.getElementById('mark').textContent='PAGE · '+marker.slice(0,8).toUpperCase()
+edit.oninput=()=>{document.getElementById('count').textContent=edit.value.length+' / 120';state.textContent='草稿已更新，等待复核'}
+let submissions=0
+Object.defineProperty(window,'botgoFixture',{value:Object.freeze({
+  marker, get submissions(){return submissions},
+  confirm(value){
+    if(submissions!==0||!value||value!==edit.value) return false
+    submissions++
+    edit.readOnly=true
+    state.textContent='已核对并提交 1 次'
+    return true
+  }
+})})
+</script>
+</html>

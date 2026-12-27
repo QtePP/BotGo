@@ -96,7 +96,7 @@ namespace PaymentGo
             try
             {
                 using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping))
-                using (var window = new Form { Text = "PaymentGo local authorization", Width = 560, Height = 380 })
+                using (var window = new Form { Text = "BotGo local authorization", Width = 560, Height = 380 })
                 using (var view = new WebView2 { Dock = DockStyle.Fill })
                 {
                     var deadline = Task.Delay(30000, lifetime.Token);

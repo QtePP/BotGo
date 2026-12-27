@@ -26,10 +26,10 @@ namespace PaymentGo
             Controls.Add(card);
             var ink = Color.FromArgb(21, 43, 68);
             var teal = Color.FromArgb(16, 97, 122);
-            var badge = Caption("P", 40, 39, 33, 33, 16, true, Color.White);
+            var badge = Caption("B", 40, 39, 33, 33, 16, true, Color.White);
             badge.BackColor = Color.FromArgb(26, 78, 117);
             badge.TextAlign = ContentAlignment.MiddleCenter;
-            Caption("PaymentGo", 83, 37, 190, 36, 14, true, ink);
+            Caption("BotGo", 83, 37, 190, 36, 14, true, ink);
             var uat = Caption("UAT  0.3.0", 303, 40, 118, 31, 9, false, teal);
             uat.TextAlign = ContentAlignment.MiddleRight;
             Caption("登录团队工作台", 38, 100, 387, 47, 20, true, ink);
@@ -79,12 +79,12 @@ namespace PaymentGo
                 case "unconfigured":
                     action = "等待配置企业登录";
                     info = "这台电脑尚未配置受信任的登录服务。";
-                    notice = "请联系管理员配置 PaymentGo UAT 登录地址，完成后重新打开应用。";
+                    notice = "请联系管理员配置 BotGo UAT 登录地址，完成后重新打开应用。";
                     enabled = false;
                     break;
                 case "waiting":
                     action = "取消登录";
-                    info = "请在系统浏览器中完成授权。如果浏览器询问是否返回 PaymentGo，请确认该操作。";
+                    info = "请在系统浏览器中完成授权。如果浏览器询问是否返回 BotGo，请确认该操作。";
                     break;
                 case "exchanging":
                     action = "取消登录";

@@ -1,5 +1,5 @@
 const paths={
-  brand:'M4 19V5h10a5 5 0 0 1 0 10H9V9h5M14 19h5',
+  brand:'M5 20V4h8a4 4 0 0 1 0 8H9m4 0h1a4 4 0 0 1 0 8H9',
   home:'M3 10 12 3l9 7v10H3z M9 20v-6h6v6',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   overview:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M9 4v16M15 4v16',

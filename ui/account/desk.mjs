@@ -20,7 +20,7 @@ function gate(session) {
   if (!session) message = disconnected
   else if (pending) message = '正在启动登录…'
   else if (waiting) message = snapshot.phase === 'waiting' ? '请在登录页完成验证' : '正在核验登录信息…'
-  else if (snapshot) message = notices[snapshot.reason] || (snapshot.phase === 'failed' ? '登录失败，请重试' : '请登录 PaymentGo')
+  else if (snapshot) message = notices[snapshot.reason] || (snapshot.phase === 'failed' ? '登录失败，请重试' : '请登录 BotGo')
   const action = waiting ? '<button class="pg-btn" data-pg-account="cancel">取消登录</button>'
     : snapshot && !pending ? '<button class="pg-btn primary" data-pg-account="login">登录</button>' : ''
   return `<div class="pg-account-gate">${icon('shield',24)}<p role="status" data-pg-account-status>${message}</p>${action}</div>`

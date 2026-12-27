@@ -41,7 +41,7 @@ internal static class HostProbe
     {
         p.Refresh();
         return !p.HasExited && p.MainWindowHandle != IntPtr.Zero &&
-            p.MainWindowTitle == "PaymentGo UAT · 企业登录未配置";
+            p.MainWindowTitle == "BotGo UAT · 企业登录未配置";
     }
 
     private static int Main(string[] args)
@@ -54,6 +54,8 @@ internal static class HostProbe
             string entry = exe.EntryPoint.DeclaringType.FullName;
             Expect(entry == "PaymentGo.Program" && exe.EntryPoint.Name == "Main" &&
                 exe.GetName().Version.ToString() == "0.3.0.0", "entry");
+            Expect(exe.GetCustomAttribute<AssemblyTitleAttribute>().Title == "BotGo" &&
+                exe.GetCustomAttribute<AssemblyProductAttribute>().Product == "BotGo", "BotGo branding");
             foreach (string name in new[] {"PaymentGo.DesktopMvp.DesktopAuth","PaymentGo.DesktopMvp.HttpsDesktopApi",
                 "PaymentGo.DesktopMvp.AuthWebView","PaymentGo.UatInstance","PaymentGo.MainWindow","PaymentGo.SignInView"})
                 Expect(exe.GetType(name, false) != null, "account bindings");

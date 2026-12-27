@@ -1,5 +1,5 @@
-/** Generate 32-bit DIB icon sizes from the same geometric P mark as the title bar. */
-import { writeFileSync } from 'node:fs';
+/** Render the BotGo B at eight native Windows icon sizes, without a font dependency. */
+import { readFileSync, writeFileSync } from 'node:fs';
 const sizes=[16,24,32,48,64,96,128,256];
 const header=Buffer.alloc(6+16*sizes.length),data=[header];
 header.writeUInt16LE(1,2);header.writeUInt16LE(sizes.length,4);
@@ -7,9 +7,11 @@ let offset=header.length;
 function paint(x,y){
   const dx=Math.max(9-x,0,x-23),dy=Math.max(9-y,0,y-23);
   if(dx*dx+dy*dy>81)return null;
-  const right=Math.hypot(x-18,y-12.5);
-  if((x>=8&&x<12.5&&y>=6&&y<26)||(x>=12.5&&x<18&&((y>=6&&y<10.5)||(y>=14.5&&y<19)))||(x>=18&&right<=6.5&&right>=2))return [255,255,255];
-  if(x>=15&&x<22&&y>=21&&y<25&&x+y>=38)return [118,221,204];
+  const bowl=(left,right,mid,r)=>x>=left && Math.hypot(Math.max(0,x-right),y-mid)<=r;
+  const upper=bowl(8,17.25,11.2,5.7), lower=bowl(8,18,20.15,6.35);
+  if((upper||lower)&&!bowl(12.25,17,11.3,2.10)&&!bowl(12.25,17.75,20.25,2.55)){
+    return x>12.25&&y>=21.75 ? [118,221,204] : [255,255,255];
+  }
   return [24,80,128];
 }
 sizes.forEach((s,i)=>{
@@ -30,4 +32,8 @@ sizes.forEach((s,i)=>{
   header.writeUInt16LE(1,f+4);header.writeUInt16LE(32,f+6);header.writeUInt32LE(b.length,f+8);header.writeUInt32LE(offset,f+12);
   data.push(b);offset+=b.length;
 });
-writeFileSync(new URL('../shell/PaymentGo.ico',import.meta.url),Buffer.concat(data));
+const file=new URL('../shell/PaymentGo.ico',import.meta.url), icon=Buffer.concat(data);
+if(process.argv.length===2) writeFileSync(file,icon);
+else if(process.argv.length===3&&process.argv[2]==='--check'){
+  if(!icon.equals(readFileSync(file))) throw Error('BotGo icon differs from its source');
+}else throw Error('Usage: node scripts/icon.mjs [--check]');

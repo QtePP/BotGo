@@ -73,11 +73,15 @@ function renderResult(tool, message, input) {
 /** Select one response from durable user input, ignoring all context injected by plugins. */
 export function planReply(options, native) {
   const { messages, tools, purpose } = options
-  if (purpose !== undefined) return { text: 'PaymentGo 本地演练' }
+  if (purpose !== undefined) return { text: 'BotGo 本地演练' }
   const isHuman = message => message.role === 'user' && message.source?.kind === 'user'
   const position = messages.findLastIndex(isHuman)
   if (position < 0) return { text: '本地演练等待用户输入。' }
   const current = messages[position]
+  // Only the isolated BotGo host can reserve a step for this exact user-message id.
+  // Plain text, including a copied command in a Web chat, never grants control.
+  const step = globalThis[Symbol.for('botgo.web.host')]?.steps?.plan(current, messages.slice(position + 1), tools)
+  if (step) return step
   const input = plainText(current)
   if (/读取原生门户|查询最近流水线/.test(input)) return planNativeReply(options, position, native)
   const portal = portalCommand.exec(input)

@@ -38,6 +38,7 @@ function makeDesk(ctx,account){
     const data=await load({signal:lifetime.signal});
     if(!disposed)commit(data);
   });
+  let botgoOrigin=null;
   let mounted=null,panelVersion=0,active='',ready=false,loadErr='',rev=0,saveError='',queue=Promise.resolve(true),liveOk=false;
   let trace=[],replyRuns=[],overview=null,approvals=[],updatedAt=0,lastHit=0,toastTimer,disposed=false,pending=0,opening=false,inFlight=false;
   const nativePortals=createNativePortals(window.chrome?.webview);
@@ -50,7 +51,7 @@ function makeDesk(ctx,account){
     const sessions=all.map(s=>({id:s.id,title:s.displayTitle||s.title||'会话',running:s.running,blank:s.blank,updatedAt:s.updatedAt,
       bound:state.items.find(r=>r.sessionId===s.id)?.id||state.studio?.cards?.find(c=>c.receiverSessionId===s.id)?.issueId,
       receiver:!!state.studio?.cards?.some(c=>c.receiverSessionId===s.id),selected:!!s.retainedBy?.mainView}));
-    return {connected:liveOk,sessions,trace,replyRuns,overview,pending:approvals,at:updatedAt,model:'PaymentGo 本地演练'};
+    return {connected:liveOk,sessions,trace,replyRuns,overview,pending:approvals,at:updatedAt,model:'BotGo 本地演练'};
   }
   function updateBusy(){
     if(disposed)return;
@@ -119,12 +120,21 @@ function makeDesk(ctx,account){
     const cardTop=query('.pg-drawer-scroll')?.scrollTop||0;
     try{
       showPage(mounted,api,active);
+      if(botgoOrigin){
+        const label=query('.pg-top > b');
+        if(label){
+          const home=document.createElement('a');
+          home.textContent='BotGo';home.title='返回 BotGo 任务台';home.href=botgoOrigin+'/';
+          home.rel='noreferrer';home.style.cssText='text-decoration:none;color:inherit';
+          label.replaceChildren(home);
+        }
+      }
       if(query('.pg-content'))query('.pg-content').scrollTop=pos;
       if(query('.pg-columns'))query('.pg-columns').scrollLeft=left;
       if(query('.pg-drawer-scroll'))query('.pg-drawer-scroll').scrollTop=cardTop;
       syncStatus();
     }catch(e){
-      console.error('PaymentGo panel',active,e.name,e.message.slice(0,110));
+      console.error('BotGo panel',active,e.name,e.message.slice(0,110));
       mounted.innerHTML='<div class="pg-empty">页面暂时不可用，已保留工作区。<button class="pg-btn">返回交付概览</button></div>';
       query('button').onclick=()=>go('overview');
     }
@@ -273,10 +283,21 @@ function makeDesk(ctx,account){
   }
   const api={state,ui,account,nativePortals,save,render,go,issue,chat,openDsh,toast,get,live,icon,esc,start,refresh,connectors:()=>local('connectors'),
     renderLive:(target,item)=>showRun(target,api,item), getTrace:id=>local('trace?session='+encodeURIComponent(id))};
+  // The URL may choose only an existing panel. The trusted host supplies the return origin.
+  if(/^#botgo\/(agent|overview|todos|portals|studio|cases|ops|hilog|sessions)$/.test(window.location?.hash||'')){
+    fetch('/api/botgo/host',{headers:{'X-Pg-Local':'1'},cache:'no-store',signal:lifetime.signal})
+      .then(res=>res.ok?res.json():null).then(data=>{
+        const origin=data?.workbenchOrigin;
+        if(!disposed&&/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin)&&Number(new URL(origin).port)>=1024){
+          botgoOrigin=origin;
+          if(mounted&&ready)render();
+        }
+      }).catch(()=>{});
+  }
   const mount=(el,key)=>{
     nativePortals.unmount();
     mounted=el;active=key;ui.issue=null;ui.layer=null;
-    el.dataset.pgApp=key;document.title=pages[key]+' · PaymentGo';
+    el.dataset.pgApp=key;document.title=pages[key]+' · BotGo';
     render();void refresh();
     const onKey=e=>{
       if(document.querySelector('[aria-modal="true"]')||e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||e.ctrlKey)return;
@@ -322,10 +343,19 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id},Page));
         ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,label,order:order++},Icon));
       }
+      const selectLinkedPanel=()=>{
+        const panel=/^#botgo\/(agent|overview|todos|portals|studio|cases|ops|hilog|sessions)$/.exec(window.location?.hash||'')?.[1];
+        if(!panel)return false;
+        if(panel==='sessions')ctx.layout.selectPanel(null);
+        else if(ctx.slots.entriesOfSlot('sidebar.panellist').some(r=>r.options.id==='pg-'+panel))ctx.layout.selectPanel('pg-'+panel);
+        return true;
+      };
+      window.addEventListener?.('hashchange',selectLinkedPanel);
+      ctx.effect(()=>()=>window.removeEventListener?.('hashchange',selectLinkedPanel));
       let touched=false;
       const intent=()=>{touched=true};
       const ready=setTimeout(()=>{
-        if(!touched&&ctx.slots.entriesOfSlot('sidebar.panellist').some(r=>r.options.id==='pg-overview'))ctx.layout.selectPanel('pg-overview');
+        if(!touched&&!selectLinkedPanel()&&ctx.slots.entriesOfSlot('sidebar.panellist').some(r=>r.options.id==='pg-overview'))ctx.layout.selectPanel('pg-overview');
         document.removeEventListener('pointerdown',intent,true);
       },260);
       document.addEventListener('pointerdown',intent,true);

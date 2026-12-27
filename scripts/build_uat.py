@@ -76,7 +76,7 @@ def build(deps, output, arch):
     setup_builder = compile_helper('BuildSetup', ROOT/'installer/BuildSetup.cs','System.dll,System.Core.dll')
     deliver = output/'distribution'
     deliver.mkdir()
-    setup = deliver/'PaymentGo-UAT-Setup.exe'
+    setup = deliver/'BotGo-UAT-Setup.exe'
     run(setup_builder, ROOT, payload, setup, arch, pkg.VERSION)
     checks.require(list(deliver.iterdir()) == [setup], 'expected one setup file')
     data.update(setupSha256=checks.file_digest(setup), setupBytes=setup.stat().st_size)

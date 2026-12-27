@@ -27,7 +27,7 @@ namespace PaymentGo
             singleton = gate;
             localHome = home;
             authority = origin;
-            Text = "PaymentGo UAT · 登录";
+            Text = "BotGo UAT · 登录";
             if (api != null && authority != null)
             {
                 identity = new DesktopAuth(api);
@@ -51,7 +51,7 @@ namespace PaymentGo
             readyToSignIn = true;
             if (identity == null)
             {
-                Text = "PaymentGo UAT · 企业登录未配置";
+                Text = "BotGo UAT · 企业登录未配置";
                 signIn.UpdateState("unconfigured", null);
             }
             else
@@ -119,7 +119,7 @@ namespace PaymentGo
                     signIn.UpdateState("ending", lastNotice);
                     signIn.Visible = true;
                     signIn.BringToFront();
-                    Text = "PaymentGo UAT · 正在退出";
+                    Text = "BotGo UAT · 正在退出";
                     releasing = ReleaseWorkspaceAsync();
                     return;
                 }
@@ -133,7 +133,7 @@ namespace PaymentGo
                     startup = StartDesktopAsync();
                     return;
                 }
-                Text = "PaymentGo UAT · 登录";
+                Text = "BotGo UAT · 登录";
                 signIn.UpdateState(phase, lastNotice);
             }
             catch (Exception error) { Fail(error); }
@@ -152,7 +152,7 @@ namespace PaymentGo
             if (!DesktopCancelled && view != null && ReferenceEquals(core, view.CoreWebView2))
             {
                 signIn.Visible = false;
-                Text = "PaymentGo UAT · 工作台";
+                Text = "BotGo UAT · 工作台";
                 view.Focus();
             }
             return Task.CompletedTask;

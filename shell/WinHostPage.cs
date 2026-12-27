@@ -174,7 +174,7 @@ namespace PaymentGo
             using (var key = root.OpenSubKey(@"Software\Policies\Microsoft\Edge\WebView2\" + option))
             {
                 if (key == null) continue;
-                foreach (string name in new[] { "*", exe, "PaymentGo" })
+                foreach (string name in new[] { "*", exe, "PaymentGo", "BotGo" })
                     if (key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) != null)
                         throw new InvalidOperationException();
             }

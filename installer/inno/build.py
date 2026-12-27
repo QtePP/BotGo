@@ -1,4 +1,4 @@
-"""Build a standalone, current-user PaymentGo UAT installer with a local ISCC 7 or 6."""
+"""Build a standalone, current-user BotGo UAT installer with a local ISCC 7 or 6."""
 import argparse
 import ctypes
 import json
@@ -21,7 +21,7 @@ from verify import require
 
 VERSION = uat_package.VERSION
 FLAVOR = uat_package.FLAVOR
-SETUP = "PaymentGo-UAT-Setup.exe"
+SETUP = "BotGo-UAT-Setup.exe"
 TEMPLATE = HERE / "PaymentGo-UAT.iss"
 MARKER = "#error Missing verified files. Use build.py."
 
@@ -159,6 +159,9 @@ def file_entries(archive, expected, work):
 def compile_iss(work, tool, arch, entries=None):
     template = TEMPLATE.read_text(encoding="utf-8-sig")
     require(template.count(MARKER) == 1, "missing or ambiguous template marker")
+    icon = local(uat_package.ROOT / "shell" / "PaymentGo.ico").read_bytes()
+    require(checks.digest(icon) == uat_package.ICON_SHA, "unexpected BotGo installer icon")
+    (work / "BotGo.ico").write_bytes(icon)
     flags = f'#define ReleaseVersion "{VERSION}"\n#define TargetArch "{arch}"\n'
     # The final file triggers the registration even when the user suppresses shortcuts.
     rows = entries
@@ -179,7 +182,7 @@ def compile_iss(work, tool, arch, entries=None):
         return None
     exe = dest / SETUP
     require(list(dest.iterdir()) == [exe] and regular(exe).st_size >= 64 and exe.is_file(),
-            "expected one nonempty PaymentGo-UAT-Setup.exe")
+            "expected one nonempty BotGo-UAT-Setup.exe")
     with exe.open("rb") as stream:
         header = stream.read(65536)
     offset = int.from_bytes(header[60:64], "little")

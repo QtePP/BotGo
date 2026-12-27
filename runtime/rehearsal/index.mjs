@@ -14,7 +14,7 @@ export const inject = ['llm', 'tools', 'approval']
 
 function checkRoute(provider, model) {
   if (provider !== PROVIDER || model !== MODEL) {
-    throw new LlmError('本地演练只支持 PaymentGo 合成对话。', 'MODEL_UNSUPPORTED')
+    throw new LlmError('本地演练只支持 BotGo 合成对话。', 'MODEL_UNSUPPORTED')
   }
 }
 
@@ -25,7 +25,7 @@ class RehearsalAdapter extends LlmAdapter {
   }
 
   providerInfo(provider) {
-    return { id: provider, name: 'PaymentGo 本地演练' }
+    return { id: provider, name: 'BotGo 本地演练' }
   }
 
   async listModels(provider) {
@@ -74,7 +74,9 @@ export function apply(ctx) {
   const readReport = createReportReader()
   const readHandoff = createHandoffReader()
   const readPortal = createPortalReader()
+  const steps = globalThis[Symbol.for('botgo.web.host')]?.steps
   ctx.tools.guard(exec => {
+    if (steps && exec.name === steps.name) return steps.guard(exec)
     if ((readReport && exec.name === REPORT) || (readHandoff && exec.name === HANDOFF)
       || (readPortal && exec.name === PORTAL) || (native && exec.name === NATIVE)) {
       if (!exec.agent?.session?.id || !exec.callId || exec.parent !== undefined) return '仅允许会话直接查询本地工作台。'
@@ -82,6 +84,7 @@ export function apply(ctx) {
     }
     return counter.guard(exec)
   })
+  if (steps) ctx.tools.register(defineTool(steps.definition()))
   if (native) {
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle') native.clear(agent.session.id)

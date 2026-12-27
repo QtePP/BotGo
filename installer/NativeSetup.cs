@@ -21,7 +21,9 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class NativeSetup
 {
-    private const string Title = "PaymentGo UAT";
+    private const string Title = "BotGo UAT";
+    private const string PreviousTitle = "PaymentGo UAT";
+    // The existing installation scope, callback, mutexes and resource names are wire identifiers.
     private const string App = "PaymentGo.exe";
     private const string RemoveTool = "Uninstall.exe";
     private const string Product = "PaymentGo-UAT";
@@ -42,7 +44,7 @@ internal static class NativeSetup
         App, "WebView2Loader.dll", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
         "LICENSE.txt", "NOTICE.txt", "metadata.json", "SHA256SUMS.txt"
     };
-    private static string parent, root, exe, uninstaller, shortcut;
+    private static string parent, root, exe, uninstaller, shortcut, previousShortcut;
     private static bool silent;
     private static Form progress;
     private static Label status;
@@ -87,9 +89,9 @@ internal static class NativeSetup
             {
                 Application.EnableVisualStyles();
                 string text = remove
-                    ? "确认卸载 PaymentGo UAT？\n\n将移除程序、开始菜单快捷方式及链接关联。保留账号和本地数据。"
-                    : "为当前用户安装或更新 PaymentGo UAT " + Bundle.Version + "（" + Bundle.Arch + "）？\n\n" +
-                        root + "\n\n开始菜单将提供快捷方式。PaymentGo 将处理 paymentgo-uat:/auth/callback 登录回调，现有账号数据会保留。";
+                    ? "确认卸载 " + Title + "？\n\n将移除程序、开始菜单快捷方式及链接关联。保留账号和本地数据。"
+                    : "为当前用户安装或更新 " + Title + " " + Bundle.Version + "（" + Bundle.Arch + "）？\n\n" +
+                        root + "\n\n开始菜单将提供 " + Title + " 快捷方式。BotGo 将处理 paymentgo-uat:/auth/callback 登录回调，现有账号数据会保留。";
                 if (MessageBox.Show(text, Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes) return 3;
                 ShowProgress(remove);
@@ -115,15 +117,15 @@ internal static class NativeSetup
             HideProgress();
             if (remove)
             {
-                if (!silent) MessageBox.Show("已卸载 PaymentGo UAT。账号和本地数据已保留。", Title);
+                if (!silent) MessageBox.Show("已卸载 " + Title + "。账号和本地数据已保留。", Title);
                 return 0;
             }
             bool launch = !flags.Contains("--no-launch");
             if (!silent)
             {
-                if (launch) launch = MessageBox.Show("安装完成。现在打开 PaymentGo UAT？", Title,
+                if (launch) launch = MessageBox.Show("安装完成。现在打开 " + Title + "？", Title,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
-                else MessageBox.Show("安装完成。可从开始菜单打开 PaymentGo UAT。", Title);
+                else MessageBox.Show("安装完成。可从开始菜单打开 " + Title + "。", Title);
             }
             if (launch)
             {
@@ -144,7 +146,7 @@ internal static class NativeSetup
         {
             HideProgress();
             string message = error is InvalidDataException ? error.Message :
-                "请关闭正在运行的 PaymentGo，检查安装文件、目录权限和磁盘空间后重试。";
+                "请关闭正在运行的 BotGo，检查安装文件、目录权限和磁盘空间后重试。";
             string detail = (remove ? "卸载" : verify ? "校验" : "安装") + "未完成。\n\n" + message;
             if (!silent) MessageBox.Show(detail, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             else Console.Error.WriteLine(detail + " (" + error.GetType().Name + ")");
@@ -158,7 +160,7 @@ internal static class NativeSetup
         bool acquired;
         try { acquired = mutex.WaitOne(0); }
         catch (AbandonedMutexException) { acquired = true; }
-        Require(acquired, "PaymentGo 正在运行，或已有安装任务。请先退出应用，稍后重试。");
+        Require(acquired, "BotGo 正在运行，或已有安装任务。请先退出应用，稍后重试。");
     }
 
     private static void ShowProgress(bool remove)
@@ -230,6 +232,7 @@ internal static class NativeSetup
         exe = Path.Combine(root, App);
         uninstaller = Path.Combine(root, RemoveTool);
         shortcut = Path.Combine(menu, Title + ".lnk");
+        previousShortcut = Path.Combine(menu, PreviousTitle + ".lnk");
         Require(!exe.Contains("%") && !exe.Contains("\""), "用户目录包含链接命令不支持的字符。");
     }
 
@@ -677,10 +680,10 @@ internal static class NativeSetup
             "paymentgo-uat: 已有关联，未覆盖原设置。");
     }
 
-    private static Registration Protocol()
+    private static Registration Protocol(string title = Title)
     {
         var reg = new Registration(Classes, Scheme);
-        reg.Add("", "", "URL:PaymentGo UAT");
+        reg.Add("", "", "URL:" + title);
         reg.Add("", "URL Protocol", "");
         reg.Add("", "PaymentGoOwner", Owner);
         reg.Add(@"\DefaultIcon", "", "\"" + exe + "\",0");
@@ -690,11 +693,11 @@ internal static class NativeSetup
         return reg;
     }
 
-    private static Registration Removal(string manifestHash, string linkHash, string toolHash, string version, string payloadHash)
+    private static Registration Removal(string manifestHash, string linkHash, string toolHash, string version, string payloadHash, string title = Title)
     {
         var reg = new Registration(Programs, Product);
         string command = "\"" + uninstaller + "\" --uninstall";
-        reg.Add("", "DisplayName", Title);
+        reg.Add("", "DisplayName", title);
         reg.Add("", "DisplayVersion", version);
         reg.Add("", "DisplayIcon", "\"" + exe + "\",0");
         reg.Add("", "InstallLocation", root);
@@ -712,7 +715,7 @@ internal static class NativeSetup
         return reg;
     }
 
-    private static void Shortcut(string path, bool create)
+    private static void Shortcut(string path, bool create, string title = Title)
     {
         if (create) Require(!Exists(path), "SHORTCUT_STAGING");
         else RegularFile(path);
@@ -724,7 +727,7 @@ internal static class NativeSetup
             if (create)
             {
                 var values = new Dictionary<string, string> {
-                    { "TargetPath", exe }, { "WorkingDirectory", root }, { "Description", Title }, { "IconLocation", exe + ",0" }
+                    { "TargetPath", exe }, { "WorkingDirectory", root }, { "Description", title }, { "IconLocation", exe + ",0" }
                 };
                 foreach (var item in values)
                     link.GetType().InvokeMember(item.Key, BindingFlags.SetProperty, null, link, new object[] { item.Value });
@@ -733,7 +736,7 @@ internal static class NativeSetup
             else
             {
                 Require(Same(LinkProperty(link, "TargetPath"), exe) && Same(LinkProperty(link, "WorkingDirectory"), root) &&
-                    LinkProperty(link, "Description") == Title && String.IsNullOrEmpty(LinkProperty(link, "Arguments")),
+                    LinkProperty(link, "Description") == title && String.IsNullOrEmpty(LinkProperty(link, "Arguments")),
                     "快捷方式已变更，已停止操作。");
             }
         }
@@ -794,20 +797,23 @@ internal static class NativeSetup
     private sealed class Installation
     {
         internal string Version, PayloadHash, ManifestHash, ToolHash, LinkHash;
-        internal Registration Entry;
+        internal Registration Entry, Handler;
+        internal string DisplayName;
+        internal bool Rename { get { return DisplayName == PreviousTitle; } }
+        internal string Link { get { return Rename ? previousShortcut : shortcut; } }
 
         internal bool SameBuild
         {
-            get { return Version == Bundle.Version && PayloadHash == Bundle.PayloadHash && ToolHash == Bundle.UninstallerHash; }
+            get { return !Rename && Version == Bundle.Version && PayloadHash == Bundle.PayloadHash && ToolHash == Bundle.UninstallerHash; }
         }
 
         internal void CheckBindings()
         {
-            Protocol().CheckPublished();
+            Handler.CheckPublished();
             Entry.CheckPublished();
-            SafeFolder(Path.GetDirectoryName(shortcut));
-            Require(HashFile(shortcut) == LinkHash, "快捷方式内容发生变化。");
-            Shortcut(shortcut, false);
+            SafeFolder(Path.GetDirectoryName(Link));
+            Require(HashFile(Link) == LinkHash, "快捷方式内容发生变化。");
+            Shortcut(Link, false, DisplayName);
         }
     }
 
@@ -844,6 +850,8 @@ internal static class NativeSetup
         using (var key = Registry.CurrentUser.OpenSubKey(Programs + "\\" + Product))
         {
             Require(key != null, "找不到本机安装登记。");
+            old.DisplayName = key.GetValue("DisplayName", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            Require(old.DisplayName == Title || old.DisplayName == PreviousTitle, "无法确认安装登记的名称。");
             old.Version = key.GetValue("DisplayVersion", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
             old.PayloadHash = key.GetValue("PayloadSHA256", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
         }
@@ -854,9 +862,10 @@ internal static class NativeSetup
             version.CompareTo(new Version(Bundle.Version)) <= 0, "已安装版本无效或高于本次安装包，无法降级。");
         Require(old.PayloadHash != null && Sha.IsMatch(old.PayloadHash), "原安装包摘要无效。");
         old.ManifestHash = HashFile(Path.Combine(root, "manifest.json"));
-        old.LinkHash = HashFile(shortcut);
+        old.LinkHash = HashFile(old.Link);
         old.ToolHash = HashFile(uninstaller);
-        old.Entry = Removal(old.ManifestHash, old.LinkHash, old.ToolHash, old.Version, old.PayloadHash);
+        old.Handler = Protocol(old.DisplayName);
+        old.Entry = Removal(old.ManifestHash, old.LinkHash, old.ToolHash, old.Version, old.PayloadHash, old.DisplayName);
         old.CheckBindings();
 #if UNINSTALLER
         Require(removing && Same(Assembly.GetExecutingAssembly().Location, uninstaller) &&
@@ -901,7 +910,7 @@ internal static class NativeSetup
         if (Mutex.TryOpenExisting(channel, out active))
         {
             active.Dispose();
-            throw new InvalidDataException("请先退出正在运行的 PaymentGo UAT，再重试。");
+            throw new InvalidDataException("请先退出正在运行的应用，再重试。");
         }
         RegularFile(exe);
         try
@@ -925,6 +934,11 @@ internal static class NativeSetup
         CheckPreviousTool(old);
         string stage = Path.Combine(parent, ".pg-stage-" + Guid.NewGuid().ToString("N"));
         string backup = Path.Combine(parent, ".pg-previous-" + Guid.NewGuid().ToString("N"));
+        string temporary = TemporaryLink(), previousLink = TemporaryLink();
+        string linkHash = old.LinkHash;
+        bool parked = false, linked = false, prepared = false;
+        Registration replacement = old.Rename ? Protocol() : null;
+        if (old.Rename) Require(!Exists(shortcut), "BotGo 开始菜单快捷方式已存在，未覆盖现有文件。");
         NewFolder(stage);
         bool staged = true, saved = false, published = false;
         Names incoming = null, previous = null;
@@ -936,18 +950,37 @@ internal static class NativeSetup
             previous = VerifyImage(root, old.Version, old.ManifestHash, old.ToolHash);
             old.CheckBindings();
             RequireIdle();
+            if (old.Rename)
+            {
+                // Keep the exact old link and scheme until the replacement is fully verified.
+                Shortcut(temporary, true);
+                linkHash = HashFile(temporary);
+                prepared = true;
+                Shortcut(temporary, false);
+            }
             Report("正在更新程序和卸载登记…", 100, 100);
-            next = Removal(manifestHash, old.LinkHash, Bundle.UninstallerHash, Bundle.Version, Bundle.PayloadHash);
+            next = Removal(manifestHash, linkHash, Bundle.UninstallerHash, Bundle.Version, Bundle.PayloadHash);
             Directory.Move(root, backup);
             saved = true;
             Directory.Move(stage, root);
             staged = false;
             published = true;
+            if (old.Rename)
+            {
+                File.Move(old.Link, previousLink);
+                parked = true;
+                Require(HashFile(previousLink) == old.LinkHash, "旧快捷方式在更新期间发生变化。");
+                File.Move(temporary, shortcut);
+                linked = true;
+                old.Handler.Withdraw();
+                FreeScheme();
+                replacement.Publish();
+            }
             old.Entry.Withdraw();
             next.Publish();
-            // Neither the protocol nor the shortcut changes across updates.
             Protocol().CheckPublished();
-            Require(HashFile(shortcut) == old.LinkHash, "快捷方式在更新期间发生变化。");
+            Require(HashFile(shortcut) == linkHash, "快捷方式在更新期间发生变化。");
+            Shortcut(shortcut, false);
             Require(HashFile(Path.Combine(root, "manifest.json")) == manifestHash &&
                 HashFile(uninstaller) == Bundle.UninstallerHash, "新文件发布校验失败。");
         }
@@ -955,6 +988,10 @@ internal static class NativeSetup
         {
             Rollback(
                 delegate { if (next != null) next.RollbackPublish(); },
+                delegate { if (replacement != null) replacement.RollbackPublish(); },
+                delegate { old.Handler.Restore(); },
+                delegate { if (prepared) DeleteVerifiedLink(linked ? shortcut : temporary, linkHash); },
+                delegate { if (parked) File.Move(previousLink, old.Link); },
                 delegate { if (published) { Directory.Move(root, stage); staged = true; } },
                 delegate { if (saved) Directory.Move(backup, root); },
                 delegate { old.Entry.Restore(); },
@@ -966,12 +1003,20 @@ internal static class NativeSetup
         {
             Rollback(
                 delegate { old.Entry.Discard(); },
+                delegate { if (old.Rename) old.Handler.Discard(); },
+                delegate { if (parked) DeleteVerifiedLink(previousLink, old.LinkHash); },
                 delegate { CleanTree(backup, previous, backup.Length + 1); });
         }
         catch (InvalidDataException)
         {
             throw new InvalidDataException("更新已生效，但旧版备份未能完全清理。请检查 " + backup + "。");
         }
+    }
+
+    private static void DeleteVerifiedLink(string path, string hash)
+    {
+        Require(HashFile(path) == hash, "快捷方式已变更，未删除。");
+        File.Delete(path);
     }
 
     private static string TemporaryLink()
@@ -996,7 +1041,7 @@ internal static class NativeSetup
         Require(IsWow64Process2(new IntPtr(-1), out guest, out native) &&
             (native == 0xaa64 || (native == 0x8664 && Bundle.Arch == "x64")), "当前 Windows 架构不支持此安装包。");
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-            Require(!HasKey(hive, Programs + @"\PaymentGo.UAT.Inno.v1_is1"), "请先卸载已有的 PaymentGo UAT。");
+            Require(!HasKey(hive, Programs + @"\PaymentGo.UAT.Inno.v1_is1"), "请先使用原安装器卸载已有的 Inno 版本。");
         Require(!HasKey(Registry.LocalMachine, Programs + "\\" + Product), "电脑上已有其他用户范围的安装。");
         if (HasKey(Registry.CurrentUser, Programs + "\\" + Product))
         {
@@ -1004,7 +1049,7 @@ internal static class NativeSetup
             return;
         }
         FreeScheme();
-        Require(!Exists(root) && !Exists(shortcut), "安装目录或开始菜单快捷方式已存在，未覆盖现有文件。");
+        Require(!Exists(root) && !Exists(shortcut) && !Exists(previousShortcut), "安装目录或开始菜单快捷方式已存在，未覆盖现有文件。");
         string stage = Path.Combine(parent, ".pg-stage-" + Guid.NewGuid().ToString("N"));
         string temporary = TemporaryLink();
         bool published = false, linked = false;
@@ -1046,7 +1091,7 @@ internal static class NativeSetup
         var approved = VerifyImage(root, old.Version, old.ManifestHash, old.ToolHash);
         old.CheckBindings();
         var removal = old.Entry;
-        var protocol = Protocol();
+        var protocol = old.Handler;
         string stage = Path.Combine(parent, ".pg-remove-" + Guid.NewGuid().ToString("N"));
         string temporary = TemporaryLink();
         bool moved = false, linked = false;
@@ -1061,7 +1106,7 @@ internal static class NativeSetup
 #endif
             Directory.Move(root, stage);
             moved = true;
-            File.Move(shortcut, temporary);
+            File.Move(old.Link, temporary);
             linked = true;
             protocol.Withdraw();
             removal.Withdraw();
@@ -1071,7 +1116,7 @@ internal static class NativeSetup
             Rollback(
                 delegate { if (moved) Directory.Move(stage, root); },
                 delegate { RestoreTool(); },
-                delegate { if (linked) File.Move(temporary, shortcut); },
+                delegate { if (linked) File.Move(temporary, old.Link); },
                 delegate { removal.Restore(); },
                 delegate { protocol.Restore(); });
             throw;

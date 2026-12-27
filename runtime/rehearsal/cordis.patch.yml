@@ -26,13 +26,13 @@
 - id: preset-standard
   config:
     id: standard
-    name: PaymentGo 本地演练
+    name: BotGo 本地演练
     order: 1
     plugins:
       - id: persona
         name: '@deepseek-ai/dsh-persona'
         config:
-          prefix: PaymentGo 本地演练。可读取隔离工作台的进度摘要、核对本会话接收的交接或主需求的内置合成门户，也可使用会话内存计数器。原生门户连接时可查询本需求的合成流水线。
+          prefix: BotGo 本地演练。可读取隔离工作台的进度摘要、核对本会话接收的交接或主需求的内置合成门户，也可使用会话内存计数器。原生门户连接时可查询本需求的合成流水线。
           complete: true
           includeRuntimeContext: false
 - id: preset-chat

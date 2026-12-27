@@ -11,6 +11,17 @@ namespace PaymentGo
 {
     internal sealed partial class FixtureApi
     {
+        // Windows may retain an earlier application name for the same protocol.
+        private static readonly string[] ProtocolPrompts = {
+            "打开 BotGo UAT", "打开 BotGo", "Open BotGo UAT", "Open BotGo",
+            "打开 PaymentGo UAT", "打开 PaymentGo", "Open PaymentGo UAT", "Open PaymentGo", "打开", "Open"
+        };
+
+        private static bool IsApplication(string label)
+        {
+            return label != null && (label.Contains("BotGo") || label.Contains("PaymentGo"));
+        }
+
         private static AutomationElement Match(AutomationElement root, ControlType type, params string[] labels)
         {
             foreach (string name in labels)
@@ -82,27 +93,26 @@ namespace PaymentGo
                                 else if (!followed)
                                 {
                                     stage = "edge_return";
-                                    followed = Click(Match(window,ControlType.Hyperlink,"返回 PaymentGo"));
+                                    followed = Click(Match(window,ControlType.Hyperlink,"返回 BotGo","返回 PaymentGo"));
                                     // Edge shows the external-app confirmation before it accepts user input.
                                     if (followed) Thread.Sleep(1750);
                                 }
                                 else if (!consented)
                                 {
                                     stage = "edge_protocol_prompt";
-                                    var button = Match(window,ControlType.Button,"打开 PaymentGo UAT","打开 PaymentGo",
-                                        "Open PaymentGo UAT","Open PaymentGo","打开","Open");
+                                    var button = Match(window,ControlType.Button,ProtocolPrompts);
                                     if (button != null)
                                     {
                                         var texts = window.FindAll(TreeScope.Descendants,
                                             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text));
-                                        bool named = button.Current.Name.Contains("PaymentGo");
+                                        bool named = IsApplication(button.Current.Name);
                                         foreach (AutomationElement text in texts)
-                                            if (text.Current.Name.Contains("PaymentGo")) named = true;
+                                            if (IsApplication(text.Current.Name)) named = true;
                                         if (named) consented = Click(button);
                                     }
                                 }
-                                else stage = Match(window,ControlType.Button,"打开","打开 PaymentGo UAT","Open",
-                                    "Open PaymentGo UAT") == null ? "edge_exchange" : "edge_prompt_remains";
+                                else stage = Match(window,ControlType.Button,ProtocolPrompts) == null
+                                    ? "edge_exchange" : "edge_prompt_remains";
                             }
                             catch (ElementNotAvailableException) { /* The local document is navigating. */ }
                         }

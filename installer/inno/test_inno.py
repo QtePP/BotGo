@@ -169,6 +169,7 @@ class Inno(unittest.TestCase):
             self.assertTrue(check)
             self.assertIn("/O-", argv)
             self.assertEqual(argv[1], "/O" + str(cwd / "compiled"))
+            self.assertEqual(digest((cwd / "BotGo.ico").read_bytes()), build.uat_package.ICON_SHA)
             checked.append((cwd / argv[-1]).read_text(encoding="utf-8-sig"))
 
         args = SimpleNamespace(verify_only=False, check_template=True, compiler=None)
@@ -179,6 +180,19 @@ class Inno(unittest.TestCase):
         for arch, script in zip(build.checks.MACHINE, checked):
             self.assertIn(f'#define TargetArch "{arch}"', script)
             self.assertIn('PrivilegesRequired=lowest', script)
+            self.assertIn('AppName=BotGo UAT', script)
+            self.assertIn('AppVerName=BotGo UAT ', script)
+            self.assertIn('SetupIconFile=BotGo.ico', script)
+            self.assertIn('OutputBaseFilename=BotGo-UAT-Setup', script)
+            self.assertIn(r'Name: "{userprograms}\BotGo UAT";', script)
+            self.assertIn(r"Missing(ExpandConstant('{userprograms}\PaymentGo UAT.lnk'))", script)
+            self.assertIn(r"Missing(ExpandConstant('{userprograms}\BotGo UAT.lnk'))", script)
+            self.assertIn('if not ShortcutsAvailable then RaiseException(Previous)', script)
+            self.assertIn('#define AppKey "PaymentGo.UAT.Inno.v1"', script)
+            self.assertIn(r'#define InstallDir "{localappdata}\PaymentGo-UAT"', script)
+            self.assertIn("Matches(Key, '', 'URL:BotGo UAT')", script)
+            self.assertIn("RegWriteStringValue(HKCU, Pending, '', 'URL:BotGo UAT')", script)
+            self.assertEqual(build.SETUP, 'BotGo-UAT-Setup.exe')
             self.assertIn('DiskSpanning=no', script)
             self.assertIn('AfterInstall: PublishProtocol', script)
             self.assertIn("Copy(ParamStr(I), 1, 2) = '--'", script)
@@ -190,6 +204,14 @@ class Inno(unittest.TestCase):
             self.assertNotIn("RegWriteStringValue(HKCU, Scheme", script)
             self.assertNotIn("RegDeleteKeyIncludingSubkeys", script)
             self.assertNotIn("[UninstallDelete]", script)
+
+    def test_changed_icon_refuses_compiler_and_fresh_directory_remains_clean(self):
+        (build.uat_package.ROOT / 'shell' / 'PaymentGo.ico').write_bytes(b'other')
+        with patch.object(build.subprocess, 'run') as compiler:
+            with self.assertRaisesRegex(ValueError, 'installer icon'):
+                build.compile_iss(self.work, 'ISCC.exe', 'x64')
+            compiler.assert_not_called()
+        self.assertFalse((self.work / 'BotGo.ico').exists())
 
     def test_single_output_no_overwrite_no_split_files_and_no_output_in_stage(self):
         self.stage()

@@ -31,7 +31,7 @@ namespace PaymentGo
 
         internal MainWindow()
         {
-            Text = "PaymentGo · 本地工作台";
+            Text = "BotGo · 本地工作台";
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.White;
@@ -185,7 +185,7 @@ namespace PaymentGo
                 if (!closing && !confirming) Hide();
             });
             trayMenu.Items.Add(new ToolStripSeparator());
-            var exit = trayMenu.Items.Add("退出 PaymentGo", null, (s, e) => Close());
+            var exit = trayMenu.Items.Add("退出 BotGo", null, (s, e) => Close());
             trayMenu.Opening += (s, e) =>
             {
                 restore.Enabled = exit.Enabled = !closing && !confirming;
@@ -479,7 +479,7 @@ namespace PaymentGo
             if (closing) return;
             if (!idle && (!Visible || WindowState == FormWindowState.Minimized)) RestoreWindow();
             if (idle || MessageBox.Show(this, "关闭工作台会停止本地服务，正在执行的任务可能中断。确定退出吗？",
-                "PaymentGo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                "BotGo", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                 Finish();
             confirming = false;
         }

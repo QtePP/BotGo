@@ -26,8 +26,8 @@ const gateway = {
     return {
       status: 200, type: 'text/html',
       cookie: `pg_lab_${proof}=${browserKey}; HttpOnly; SameSite=Strict; Path=${path}desktop/confirm; Max-Age=300`,
-      body: `<!doctype html><html lang="zh"><meta charset="utf-8"><title>PaymentGo 测试授权</title>
-        <h1>授权本机 PaymentGo</h1><p>仅限隔离测试，合成账号 ${subject.displayName}。</p>
+      body: `<!doctype html><html lang="zh"><meta charset="utf-8"><title>BotGo 测试授权</title>
+        <h1>授权本机 BotGo</h1><p>仅限隔离测试，合成账号 ${subject.displayName}。</p>
         <form action="${path}desktop/confirm" method="post">
           <input type="hidden" name="proof" value="${proof}">
           <button id="approve" type="submit">确认授权</button>

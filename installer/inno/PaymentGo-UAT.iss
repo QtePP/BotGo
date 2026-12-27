@@ -10,16 +10,16 @@
     #define AllowedArch "x64"
   #endif
 #else
-  #error Unsupported PaymentGo target
+  #error Unsupported BotGo target
 #endif
 #define AppKey "PaymentGo.UAT.Inno.v1"
 #define InstallDir "{localappdata}\PaymentGo-UAT"
 
 [Setup]
 AppId={#AppKey}
-AppName=PaymentGo UAT
+AppName=BotGo UAT
 AppVersion={#ReleaseVersion}
-AppVerName=PaymentGo UAT {#ReleaseVersion} ({#TargetArch})
+AppVerName=BotGo UAT {#ReleaseVersion} ({#TargetArch})
 MinVersion=10.0.17763
 ArchitecturesAllowed={#AllowedArch}
 ArchitecturesInstallIn64BitMode={#AllowedArch}
@@ -28,7 +28,8 @@ DisableDirPage=yes
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
 SetupMutex=Local\PaymentGo.UAT.Inno.Setup.v1
-OutputBaseFilename=PaymentGo-UAT-Setup
+OutputBaseFilename=BotGo-UAT-Setup
+SetupIconFile=BotGo.ico
 UseSetupLdr=yes
 DiskSpanning=no
 Compression=lzma2
@@ -42,7 +43,7 @@ UninstallDisplayIcon={app}\PaymentGo.exe
 #error Missing verified files. Use build.py.
 
 [Icons]
-Name: "{userprograms}\PaymentGo UAT"; Filename: "{app}\PaymentGo.exe"; WorkingDir: "{app}"; BeforeInstall: ValidateShortcut
+Name: "{userprograms}\BotGo UAT"; Filename: "{app}\PaymentGo.exe"; WorkingDir: "{app}"; BeforeInstall: ValidateShortcut
 
 [Run]
 Filename: "{app}\PaymentGo.exe"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent unchecked
@@ -56,9 +57,9 @@ const
   Programs = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
   EdgeKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   Conflict = 'paymentgo-uat 已被占用或无法安全注册。请先核对已有协议处理程序。';
-  Previous = '检测到已有安装、目录或快捷方式。请先用原安装器卸载 PaymentGo UAT，保留用户数据。';
+  Previous = '检测到已有安装、目录或快捷方式。请先核对来源。如需重装，请用原安装器卸载旧版并保留用户数据。';
   InvalidLocation = '仅支持安装到当前用户的本机 PaymentGo-UAT 目录。';
-  Busy = '另一项 PaymentGo UAT 安装或卸载任务正在运行，请稍后重试。';
+  Busy = '另一项 BotGo UAT 安装或卸载任务正在运行，请稍后重试。';
 var
   Published, Completed: Boolean;
   LockHandle: THandle;
@@ -156,7 +157,7 @@ end;
 function Owns(Key: String): Boolean;
 begin
   Result := Matches(Key, 'PaymentGoOwner', '{#AppKey}') and
-    Matches(Key, '', 'URL:PaymentGo UAT') and Matches(Key, 'URL Protocol', '') and
+    Matches(Key, '', 'URL:BotGo UAT') and Matches(Key, 'URL Protocol', '') and
     Matches(Key + CommandKey, '', Command) and Counts(Key, 3, 1) and
     Counts(Key + '\shell', 0, 1) and Counts(Key + '\shell\open', 0, 1) and
     Counts(Key + CommandKey, 1, 0);
@@ -193,9 +194,15 @@ begin
     RegKeyExists(HKCU32, Scheme) or RegKeyExists(HKCU64, Scheme);
 end;
 
+function ShortcutsAvailable: Boolean;
+begin
+  Result := Missing(ExpandConstant('{userprograms}\BotGo UAT.lnk')) and
+            Missing(ExpandConstant('{userprograms}\PaymentGo UAT.lnk'));
+end;
+
 procedure ValidateShortcut;
 begin
-  if not Missing(ExpandConstant('{userprograms}\PaymentGo UAT.lnk')) then RaiseException(Previous);
+  if not ShortcutsAvailable then RaiseException(Previous);
 end;
 
 procedure PublishProtocol;
@@ -208,7 +215,7 @@ begin
   if OpenCurrentUser($2001F, UserKey) <> 0 then RaiseException(Conflict);
   try
     if not RegWriteStringValue(HKCU, Pending, 'PaymentGoOwner', '{#AppKey}') or
-       not RegWriteStringValue(HKCU, Pending, '', 'URL:PaymentGo UAT') or
+       not RegWriteStringValue(HKCU, Pending, '', 'URL:BotGo UAT') or
        not RegWriteStringValue(HKCU, Pending, 'URL Protocol', '') or
        not RegWriteStringValue(HKCU, Pending + CommandKey, '', Command) or
        not Owns(Pending) or ProtocolBusy then RaiseException(Conflict);
@@ -259,7 +266,7 @@ begin
      not LocalFolder(ExpandConstant('{localappdata}')) or not LocalFolder(ExpandConstant('{userprograms}')) then
     Result := InvalidLocation
   else if not Missing(ExpandConstant('{app}')) or
-          not Missing(ExpandConstant('{userprograms}\PaymentGo UAT.lnk')) or
+          not ShortcutsAvailable or
           Registered(Programs + 'PaymentGo-UAT') or Registered(Programs + '{#AppKey}_is1') then
     Result := Previous
   else if ProtocolBusy or Registered(Pending) then

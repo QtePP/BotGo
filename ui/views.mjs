@@ -185,7 +185,7 @@ export function showPage(host,ctx,key){
  const actions=key==='overview'?action('import','导入需求','download')+action('new-request','新建需求','plus','primary'):key==='agent'?action('openDsh','原生对话','chat'):key==='todos'?action('create','创建 Issue','plus','primary'):'';
  const n=state.items.length;
  host.innerHTML=`<div class="pg-shell" ${busy?'inert':''}>
-  <header class="pg-top"><div class="pg-brand">${icon('brand',20)}</div><b>PaymentGo</b><span class="pg-slash">/</span><span>${esc(pages[key])}</span><div class="pg-grow"></div>
+  <header class="pg-top"><div class="pg-brand">${icon('brand',20)}</div><b>BotGo</b><span class="pg-slash">/</span><span>${esc(pages[key])}</span><div class="pg-grow"></div>
    ${ctx.account?'<div class="pg-account-tools">':''}
    <button class="pg-btn quiet pg-signal" data-pg-action="brief" title="专属汇报">${icon('agent',15)}<span data-signal>向我汇报</span></button>
    <button type="button" class="pg-connect" data-pg-action="connections" title="查看插件连接" aria-label="查看插件连接"><i></i><span data-pg-live>本机启动中</span></button>
@@ -195,7 +195,7 @@ export function showPage(host,ctx,key){
     <div class="pg-heading"><div><h1>${esc(pages[key])}</h1><p>${esc(subtitle[key])}</p></div>
     <div class="pg-grow"></div><div class="pg-row pg-wrap">${actions}</div></div>
     <div class="pg-page"></div>
-    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>${ctx.account?'PaymentGo UAT 0.3.0　·　':''}DSH 0.4.0-alpha.1</span></div>
+    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>${ctx.account?'BotGo UAT 0.3.0　·　':''}DSH 0.4.0-alpha.1</span></div>
   </div></div>
  </div>${ui.issue?drawer(ctx):['brief','connections'].includes(ui.layer)?reportDialog(ctx):modal(ctx)}<div class="pg-toast" data-pg-toast hidden role="status"></div>`;
  if(ctx.account)host.querySelector('[data-pg-account="details"]').onclick=ctx.account.open;

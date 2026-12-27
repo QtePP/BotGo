@@ -132,7 +132,7 @@ internal static class BuildSetup
     private static void Compile(string work, string arch, string version, string numeric, string payload, string uninstaller)
     {
         string metadata = "using System.Reflection;\n" +
-            "[assembly: AssemblyTitle(\"PaymentGo UAT\")]\n[assembly: AssemblyProduct(\"PaymentGo UAT\")]\n" +
+            "[assembly: AssemblyTitle(\"BotGo UAT\")]\n[assembly: AssemblyProduct(\"BotGo UAT\")]\n" +
             "[assembly: AssemblyVersion(\"" + numeric + "\")]\n[assembly: AssemblyFileVersion(\"" + numeric + "\")]\n" +
             "[assembly: AssemblyInformationalVersion(\"" + version + "\")]\n" +
             "internal static class Bundle { internal const string Arch = \"" + arch + "\", Version = \"" + version +

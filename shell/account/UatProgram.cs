@@ -53,7 +53,7 @@ namespace PaymentGo
             {
                 RecordFailure(error);
                 if (!callback)
-                    MessageBox.Show(Failure, "PaymentGo UAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(Failure, "BotGo UAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
         }
@@ -99,7 +99,7 @@ namespace PaymentGo
             }
             if (Failure == null) return 0;
             if (configure == null && !systemEnding)
-                MessageBox.Show(Failure, "PaymentGo UAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Failure, "BotGo UAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
 

@@ -29,7 +29,7 @@ SOURCE_FILES = (checks.SOURCE_FILES - {"shell/PaymentGo.Test.js", "shell/Payment
     )
 }
 RUNTIME_FILES = {"runtime/" + name for name in checks.REQUIRED}
-ICON_SHA = "5c18727692282905c5a33a66fb8f3fadfac07115522ec496c60cc2f1fa83ee19"
+ICON_SHA = "eebb7f6ab458cc29bc2da03b867e9d6e7934695df005d3fee23ccbd345e6046c"
 # docs/windows-source.md identifies the approved archives. Pin both internal
 # inventories so an extracted payload can also be checked without the original ZIP.
 RUNTIME = {

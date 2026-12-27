@@ -1,4 +1,4 @@
-// Build this tool with .NET Framework C# 5. Roslyn compiles the PaymentGo desktop shell.
+// Build this tool with .NET Framework C# 5. Roslyn compiles the BotGo desktop shell.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -51,7 +51,7 @@ internal static class BuildDesktop
             if (Directory.Exists(output) || File.Exists(output))
                 throw new IOException("Output must not exist: " + output);
             Build(LocalPath(args[0]), LocalPath(args[1]), LocalPath(args[2]), arch, output, uat);
-            Console.WriteLine("Built PaymentGo ({0}): {1}", arch, output);
+            Console.WriteLine("Built BotGo ({0}): {1}", arch, output);
             return 0;
         }
         catch (Exception error)

@@ -1,0 +1,35 @@
+MIT Non-Commercial License (MIT-NC-1.0)
+
+Copyright (c) 2026 QtePP / BotGo Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction for non-commercial purposes, including
+without limitation the rights to use, copy, modify, merge, publish, and
+distribute copies of the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following conditions:
+
+1. Non-Commercial Use Only:
+   The Software may only be used, copied, modified, merged, published, and
+   distributed for non-commercial purposes (such as personal study, academic
+   research, evaluation, and non-profit community collaboration). Commercial
+   use, sale, sublicensing, paid hosting, or integration into commercial
+   products or services requires prior written authorization from the
+   copyright holder.
+
+2. Attribution:
+   The above copyright notice, this permission notice, and the non-commercial
+   restriction shall be included in all copies or substantial portions of the
+   Software.
+
+3. Third-Party Components:
+   Third-party dependencies, upstream runtimes, and bundled notices remain
+   governed by their own respective licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

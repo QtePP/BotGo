@@ -124,7 +124,7 @@ export function createNativePortals(port) {
       `<button type="button" class="pg-btn ${style}" data-native="${op}" ${attr}>${icon(symbol,15)}${title}</button>`
     const fixtures = ['PG-251','PG-252','PG-253'].map(id => ctx.get(id)).filter(Boolean)
     if (!port) {
-      host.innerHTML = '<div class="pg-empty pg-card"><b>请在 PaymentGo Windows 桌面版中使用原生门户</b><p>浏览器预览只提供多标签演练，不会启动 WebView2。</p></div>'
+      host.innerHTML = '<div class="pg-empty pg-card"><b>请在 BotGo Windows 桌面版中使用原生门户</b><p>浏览器预览只提供多标签演练，不会启动 WebView2。</p></div>'
       return
     }
     if (ctx.ui.issue || ctx.ui.layer) return

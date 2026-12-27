@@ -30,7 +30,7 @@ class WindowsBuild(unittest.TestCase):
         sample.args.runtime.rename(self.deps / "dsh-x64.zip")
         self.output = sample.work / "build" / "测试 UAT"
         self.work = self.output / "work"
-        self.setup = self.output / "distribution" / "PaymentGo-UAT-Setup.exe"
+        self.setup = self.output / "distribution" / "BotGo-UAT-Setup.exe"
         use(patch.object(build, "ROOT", build.pkg.ROOT))
         for name in ("tests/account/HostProbe.cs", "installer/BuildSetup.cs"):
             path = build.ROOT / name

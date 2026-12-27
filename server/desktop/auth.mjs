@@ -143,8 +143,8 @@ export function createDesktopAuth({ db, gateway, now = Date.now }) {
         .run(key, digest(nonce), clientId, pending.instance_id, pending.code_challenge,
           accountId, t, Math.min(pending.expires_at, t + ticketMs));
     });
-    return html(`<!doctype html><html lang="zh"><meta charset="utf-8"><title>PaymentGo</title>
-      <a id="complete" href="paymentgo-uat:/auth/callback?state=${state}&amp;nonce=${nonce}">返回 PaymentGo</a></html>`);
+    return html(`<!doctype html><html lang="zh"><meta charset="utf-8"><title>BotGo</title>
+      <a id="complete" href="paymentgo-uat:/auth/callback?state=${state}&amp;nonce=${nonce}">返回 BotGo</a></html>`);
   }
 
   function exchange(data) {

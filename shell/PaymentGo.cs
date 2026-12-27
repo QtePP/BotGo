@@ -12,8 +12,8 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("PaymentGo")]
-[assembly: AssemblyProduct("PaymentGo")]
+[assembly: AssemblyTitle("BotGo")]
+[assembly: AssemblyProduct("BotGo")]
 #if PAYMENTGO_UAT
 [assembly: AssemblyVersion("0.3.0.0")]
 [assembly: AssemblyFileVersion("0.3.0.0")]
@@ -126,7 +126,7 @@ namespace PaymentGo
                 {
                     if (Failure == null) return 0;
                     MessageBox.Show(Failure + "\n\n请检查应用文件、目录权限、WebView2 Evergreen 运行时及外部调试配置。",
-                        "PaymentGo", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        "BotGo", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
                 try

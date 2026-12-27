@@ -3,16 +3,26 @@
   "version": "0.3.0",
   "type": "module",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT-NC-1.0",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs tests/*.spec.mjs scripts/*.spec.mjs tests/account/*.test.mjs",
-    "test:account": "node --test tests/account/*.test.mjs"
+    "test:account": "node --test tests/account/*.test.mjs",
+    "start": "node botgo/start.mjs",
+    "stop": "node botgo/start.mjs --stop",
+    "build:web": "node scripts/build.mjs",
+    "test:botgo": "node --test tests/botgo-*.test.mjs",
+    "package:mac": "node scripts/botgo-package.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12"
+  },
+  "productName": "BotGo",
+  "description": "BotGo 本机工作台与兼容运行时",
+  "dependencies": {
+    "playwright-core": "1.66.1"
   }
 }

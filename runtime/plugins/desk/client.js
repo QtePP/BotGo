@@ -183,7 +183,7 @@
 
   // ui/icons.mjs
   var paths = {
-    brand: "M4 19V5h10a5 5 0 0 1 0 10H9V9h5M14 19h5",
+    brand: "M5 20V4h8a4 4 0 0 1 0 8H9m4 0h1a4 4 0 0 1 0 8H9",
     home: "M3 10 12 3l9 7v10H3z M9 20v-6h6v6",
     grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     overview: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M9 4v16M15 4v16",
@@ -1666,7 +1666,7 @@
     <p><b>实际执行</b>　在对话中输入「读取演练」「写入演练」「上一条是什么」或「长回复」。写入仅限本次进程的内存计数，需要在官方会话批准。</p>
     <p><b>合成业务</b>　需求、私聊、远端 Bot、测试回执和门户均为本机演练，不对外发送、不进行交易，不代表企业验收。</p>
     <p><b>只读插件</b>　侧栏的 HiLog 工作台可打开已获准的本地日志。切换离开该插件后不保留文件内容。</p>
-    <p class="pg-sub">${ctx.account ? "PaymentGo UAT 0.3.0" : "PaymentGo 0.2.1 · 评审版"}　·　上游 e018ed8b</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
+    <p class="pg-sub">${ctx.account ? "BotGo UAT 0.3.0" : "BotGo 0.2.1 · 评审版"}　·　上游 e018ed8b</p>${action("connections", "查看插件连接", "shield") + action("brief", "向我汇报", "agent", "quiet")}</div>`;
     }
     return `<div class="pg-shade" data-pg-action="dismiss"></div><section role="dialog" aria-label="${title}" class="pg-modal"><div class="pg-row"><h2>${title}</h2><span class="pg-grow"></span>${tool("dismiss", "关闭", "close")}</div>${m}</section>`;
   }
@@ -5905,7 +5905,7 @@ ${pretty(view.card)}`);
     const actions2 = key2 === "overview" ? action("import", "导入需求", "download") + action("new-request", "新建需求", "plus", "primary") : key2 === "agent" ? action("openDsh", "原生对话", "chat") : key2 === "todos" ? action("create", "创建 Issue", "plus", "primary") : "";
     const n = state.items.length;
     host.innerHTML = `<div class="pg-shell" ${busy ? "inert" : ""}>
-  <header class="pg-top"><div class="pg-brand">${icon("brand", 20)}</div><b>PaymentGo</b><span class="pg-slash">/</span><span>${esc(pages[key2])}</span><div class="pg-grow"></div>
+  <header class="pg-top"><div class="pg-brand">${icon("brand", 20)}</div><b>BotGo</b><span class="pg-slash">/</span><span>${esc(pages[key2])}</span><div class="pg-grow"></div>
    ${ctx.account ? '<div class="pg-account-tools">' : ""}
    <button class="pg-btn quiet pg-signal" data-pg-action="brief" title="专属汇报">${icon("agent", 15)}<span data-signal>向我汇报</span></button>
    <button type="button" class="pg-connect" data-pg-action="connections" title="查看插件连接" aria-label="查看插件连接"><i></i><span data-pg-live>本机启动中</span></button>
@@ -5915,7 +5915,7 @@ ${pretty(view.card)}`);
     <div class="pg-heading"><div><h1>${esc(pages[key2])}</h1><p>${esc(subtitle[key2])}</p></div>
     <div class="pg-grow"></div><div class="pg-row pg-wrap">${actions2}</div></div>
     <div class="pg-page"></div>
-    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>${ctx.account ? "PaymentGo UAT 0.3.0　·　" : ""}DSH 0.4.0-alpha.1</span></div>
+    <div class="pg-status"><span>${n} 条需求 · 独立工作区</span><span data-pg-save></span><span>${ctx.account ? "BotGo UAT 0.3.0　·　" : ""}DSH 0.4.0-alpha.1</span></div>
   </div></div>
  </div>${ui.issue ? drawer(ctx) : ["brief", "connections"].includes(ui.layer) ? reportDialog(ctx) : modal(ctx)}<div class="pg-toast" data-pg-toast hidden role="status"></div>`;
     if (ctx.account) host.querySelector('[data-pg-account="details"]').onclick = ctx.account.open;
@@ -6283,7 +6283,7 @@ ${pretty(view.card)}`);
     if (!session) message = disconnected;
     else if (pending) message = "正在启动登录…";
     else if (waiting) message = snapshot4.phase === "waiting" ? "请在登录页完成验证" : "正在核验登录信息…";
-    else if (snapshot4) message = notices2[snapshot4.reason] || (snapshot4.phase === "failed" ? "登录失败，请重试" : "请登录 PaymentGo");
+    else if (snapshot4) message = notices2[snapshot4.reason] || (snapshot4.phase === "failed" ? "登录失败，请重试" : "请登录 BotGo");
     const action3 = waiting ? '<button class="pg-btn" data-pg-account="cancel">取消登录</button>' : snapshot4 && !pending ? '<button class="pg-btn primary" data-pg-account="login">登录</button>' : "";
     return `<div class="pg-account-gate">${icon("shield", 24)}<p role="status" data-pg-account-status>${message}</p>${action3}</div>`;
   }
@@ -6842,7 +6842,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       const button3 = (op, title, symbol, style = "", attr2 = "") => `<button type="button" class="pg-btn ${style}" data-native="${op}" ${attr2}>${icon2(symbol, 15)}${title}</button>`;
       const fixtures = ["PG-251", "PG-252", "PG-253"].map((id) => ctx.get(id)).filter(Boolean);
       if (!port) {
-        host.innerHTML = '<div class="pg-empty pg-card"><b>请在 PaymentGo Windows 桌面版中使用原生门户</b><p>浏览器预览只提供多标签演练，不会启动 WebView2。</p></div>';
+        host.innerHTML = '<div class="pg-empty pg-card"><b>请在 BotGo Windows 桌面版中使用原生门户</b><p>浏览器预览只提供多标签演练，不会启动 WebView2。</p></div>';
         return;
       }
       if (ctx.ui.issue || ctx.ui.layer) return;
@@ -7147,6 +7147,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       const data = await load2({ signal: lifetime.signal });
       if (!disposed) commit(data);
     });
+    let botgoOrigin = null;
     let mounted = null, panelVersion = 0, active = "", ready2 = false, loadErr = "", rev = 0, saveError = "", queue = Promise.resolve(true), liveOk = false;
     let trace = [], replyRuns = [], overview = null, approvals = [], updatedAt = 0, lastHit = 0, toastTimer, disposed = false, pending = 0, opening = false, inFlight = false;
     const nativePortals = createNativePortals(window.chrome?.webview);
@@ -7166,7 +7167,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
         receiver: !!state.studio?.cards?.some((c) => c.receiverSessionId === s.id),
         selected: !!s.retainedBy?.mainView
       }));
-      return { connected: liveOk, sessions, trace, replyRuns, overview, pending: approvals, at: updatedAt, model: "PaymentGo 本地演练" };
+      return { connected: liveOk, sessions, trace, replyRuns, overview, pending: approvals, at: updatedAt, model: "BotGo 本地演练" };
     }
     function updateBusy() {
       if (disposed) return;
@@ -7265,12 +7266,24 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       const cardTop = query(".pg-drawer-scroll")?.scrollTop || 0;
       try {
         showPage(mounted, api, active);
+        if (botgoOrigin) {
+          const label = query(".pg-top > b");
+          if (label) {
+            const home = document.createElement("a");
+            home.textContent = "BotGo";
+            home.title = "返回 BotGo 任务台";
+            home.href = botgoOrigin + "/";
+            home.rel = "noreferrer";
+            home.style.cssText = "text-decoration:none;color:inherit";
+            label.replaceChildren(home);
+          }
+        }
         if (query(".pg-content")) query(".pg-content").scrollTop = pos;
         if (query(".pg-columns")) query(".pg-columns").scrollLeft = left;
         if (query(".pg-drawer-scroll")) query(".pg-drawer-scroll").scrollTop = cardTop;
         syncStatus();
       } catch (e) {
-        console.error("PaymentGo panel", active, e.name, e.message.slice(0, 110));
+        console.error("BotGo panel", active, e.name, e.message.slice(0, 110));
         mounted.innerHTML = '<div class="pg-empty">页面暂时不可用，已保留工作区。<button class="pg-btn">返回交付概览</button></div>';
         query("button").onclick = () => go("overview");
       }
@@ -7472,6 +7485,16 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       renderLive: (target, item2) => showRun(target, api, item2),
       getTrace: (id) => local("trace?session=" + encodeURIComponent(id))
     };
+    if (/^#botgo\/(agent|overview|todos|portals|studio|cases|ops|hilog|sessions)$/.test(window.location?.hash || "")) {
+      fetch("/api/botgo/host", { headers: { "X-Pg-Local": "1" }, cache: "no-store", signal: lifetime.signal }).then((res) => res.ok ? res.json() : null).then((data) => {
+        const origin = data?.workbenchOrigin;
+        if (!disposed && /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin) && Number(new URL(origin).port) >= 1024) {
+          botgoOrigin = origin;
+          if (mounted && ready2) render();
+        }
+      }).catch(() => {
+      });
+    }
     const mount = (el, key2) => {
       nativePortals.unmount();
       mounted = el;
@@ -7479,7 +7502,7 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
       ui.issue = null;
       ui.layer = null;
       el.dataset.pgApp = key2;
-      document.title = pages[key2] + " · PaymentGo";
+      document.title = pages[key2] + " · BotGo";
       render();
       void refresh();
       const onKey = (e) => {
@@ -7556,12 +7579,21 @@ html[data-theme="dark"] .pg-scope, html.dark .pg-scope, .pg-scope[data-pg-tone=d
           ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: id }, Page));
           ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id, label, order: order++ }, Icon));
         }
+        const selectLinkedPanel = () => {
+          const panel2 = /^#botgo\/(agent|overview|todos|portals|studio|cases|ops|hilog|sessions)$/.exec(window.location?.hash || "")?.[1];
+          if (!panel2) return false;
+          if (panel2 === "sessions") ctx.layout.selectPanel(null);
+          else if (ctx.slots.entriesOfSlot("sidebar.panellist").some((r) => r.options.id === "pg-" + panel2)) ctx.layout.selectPanel("pg-" + panel2);
+          return true;
+        };
+        window.addEventListener?.("hashchange", selectLinkedPanel);
+        ctx.effect(() => () => window.removeEventListener?.("hashchange", selectLinkedPanel));
         let touched = false;
         const intent = () => {
           touched = true;
         };
         const ready2 = setTimeout(() => {
-          if (!touched && ctx.slots.entriesOfSlot("sidebar.panellist").some((r) => r.options.id === "pg-overview")) ctx.layout.selectPanel("pg-overview");
+          if (!touched && !selectLinkedPanel() && ctx.slots.entriesOfSlot("sidebar.panellist").some((r) => r.options.id === "pg-overview")) ctx.layout.selectPanel("pg-overview");
           document.removeEventListener("pointerdown", intent, true);
         }, 260);
         document.addEventListener("pointerdown", intent, true);

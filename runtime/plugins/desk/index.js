@@ -272,6 +272,27 @@ export function apply(ctx) {
   const currentState=()=>JSON.parse(state.get().body||'{}');
   const ledger=createReplyLedger(db,currentState);
   const change=db.prepare('UPDATE workspace SET rev=rev+1,body=? WHERE id=1 AND rev=?');
+  const host=globalThis[Symbol.for('botgo.web.host')];
+  if(host){
+    // Only this owner plugin writes workbench state. Seed the same synthetic
+    // board on first boot even when a worker runs before the first Web tab.
+    const first=state.get();
+    if(first.rev===0&&first.body===null)change.run(JSON.stringify(host.seed()),0);
+    ctx.provide('botgoWorkspace',Object.freeze({
+      itemCount(){return currentState().items?.length??0},
+      bindEmptyIssue(id,sessionId){
+        if(!idPattern.test(id)||!/^bg-[a-f0-9]{40}$/.test(sessionId))return false;
+        const current=state.get(),board=JSON.parse(current.body||'{}');
+        if(board.schema!==1||!Array.isArray(board.items)||board.personal===sessionId||
+           board.studio?.cards?.some(c=>c.receiverSessionId===sessionId))return false;
+        const item=board.items.find(row=>row.id===id);
+        if(!item||board.items.some(row=>row!==item&&row.sessionId===sessionId))return false;
+        if(item.sessionId)return item.sessionId===sessionId;
+        item.sessionId=sessionId;
+        return change.run(JSON.stringify(board),current.rev).changes===1;
+      }
+    }));
+  }
   const page=db.prepare('SELECT * FROM trace ORDER BY id DESC LIMIT 400');
   db.exec('PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS portal_proof (event INTEGER PRIMARY KEY REFERENCES trace(id) ON DELETE CASCADE, portalId TEXT NOT NULL, tabId TEXT NOT NULL, issueId TEXT NOT NULL, revision INTEGER NOT NULL)');
   const observeNative=createNativeTrace(db);

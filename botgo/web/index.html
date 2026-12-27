@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BotGo · 本机智能工作台</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <img class="brand-logo" src="/icon.svg" alt="BotGo">
+        <div class="brand-text">
+          <span class="brand-title">BotGo</span>
+          <span class="brand-sub" id="brand-meta">本机工作台 · 连接中</span>
+        </div>
+      </div>
+
+      <div class="topbar-status">
+        <span class="pill" id="pill-dsh"><span class="pill-dot"></span><span id="dsh-text">DSH 检测中</span></span>
+        <span class="pill" id="pill-sse"><span class="pill-dot"></span><span id="sse-text">事件流未连接</span></span>
+        <span class="pill" id="pill-cua"><span class="pill-dot"></span><span id="cua-text">CUA 状态</span></span>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-emergency-stop">CUA 急停</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs" aria-label="工作台视图">
+      <button type="button" class="nav-tab is-active" data-tab="workbench" id="tab-workbench">
+        任务与浏览器接管 <span class="nav-tab-badge" id="badge-tasks">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="team" id="tab-team">
+        多智能体协作看板 <span class="nav-tab-badge" id="badge-team">0</span>
+      </button>
+    </nav>
+
+    <section class="panel-strip" aria-label="DSH 面板快捷入口">
+      <span class="panel-strip-label">工作台面板</span>
+      <button type="button" class="panel-btn" data-panel="agent">Agent</button>
+      <button type="button" class="panel-btn" data-panel="overview">总览 Overview</button>
+      <button type="button" class="panel-btn" data-panel="todos">待办 Todos</button>
+      <button type="button" class="panel-btn" data-panel="portals">门户 Portals</button>
+      <button type="button" class="panel-btn" data-panel="studio">工作室 Studio</button>
+      <button type="button" class="panel-btn" data-panel="cases">工单 Cases</button>
+      <button type="button" class="panel-btn" data-panel="ops">运维 Ops</button>
+      <button type="button" class="panel-btn" data-panel="hilog">日志 HiLog</button>
+      <button type="button" class="panel-btn" data-panel="sessions">会话 Sessions</button>
+    </section>
+
+    <main class="main-content">
+      <div class="notice-bar is-hidden" id="notice-bar" role="status" aria-live="polite">
+        <span id="notice-text"></span>
+        <button type="button" class="btn btn-sm" id="btn-notice-close">关闭</button>
+      </div>
+
+      <!-- TAB 1: Workbench & Browser Takeover -->
+      <section id="view-workbench" class="workspace-grid">
+        <aside>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">新建任务</h2>
+              <button type="button" class="btn btn-sm" id="btn-refresh-state">刷新</button>
+            </div>
+            <div class="card-body">
+              <div class="field-col">
+                <label class="field-label" for="new-task-kind">任务类型</label>
+                <select class="select" id="new-task-kind">
+                  <option value="browser">浏览器交接（合成校样）</option>
+                  <option value="report">汇报进度（DSH 只读）</option>
+                  <option value="inspect">读取演练（DSH 会话计数）</option>
+                </select>
+              </div>
+              <button type="button" class="btn btn-primary" id="btn-create-task">创建并启动任务</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">任务列表</h2>
+              <span class="small muted" id="task-count-label">0 项</span>
+            </div>
+            <div class="card-body">
+              <div class="task-list" id="task-list">
+                <div class="empty-state">暂无任务，点击上方按钮创建</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div>
+          <!-- Browser Live View & Takeover Panel -->
+          <div class="card" id="live-card">
+            <div class="card-header">
+              <h2 class="card-title">浏览器实时视图与人工接管</h2>
+              <div class="hud-meta">
+                <span class="pill" id="controller-badge"><span class="pill-dot"></span><span id="controller-text">未选中任务</span></span>
+                <span class="pill is-hidden" id="task-status-badge"><span id="task-status-text"></span></span>
+              </div>
+            </div>
+
+            <div class="hud-bar">
+              <div class="hud-step" id="hud-goal">请选择左侧任务或新建浏览器交接任务</div>
+              <div class="small mono muted" id="hud-ids"></div>
+            </div>
+
+            <div class="sensitive-banner is-hidden" id="sensitive-banner">
+              <span id="sensitive-text">隐私保护：人工输入内容不写入事件流，敏感页面自动暂停录制与预览</span>
+            </div>
+
+            <div class="live-toolbar">
+              <div class="btn-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-take" disabled>显式接管</button>
+                <button type="button" class="btn btn-warn btn-sm" id="btn-drop" disabled>断开接管</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-return" disabled>交还给 Bot</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-cancel" disabled>取消任务</button>
+              </div>
+
+              <div class="zoom-group" role="group" aria-label="画面缩放">
+                <button type="button" class="zoom-btn" data-zoom="50">50%</button>
+                <button type="button" class="zoom-btn" data-zoom="75">75%</button>
+                <button type="button" class="zoom-btn is-active" data-zoom="100">100%</button>
+                <button type="button" class="zoom-btn" data-zoom="125">125%</button>
+                <button type="button" class="zoom-btn" data-zoom="150">150%</button>
+              </div>
+            </div>
+
+            <div class="stage-wrap zoom-100" id="stage-wrap">
+              <div class="stage-placeholder" id="stage-placeholder">
+                <strong id="placeholder-title">等待浏览器画面</strong>
+                <span id="placeholder-desc">创建「浏览器交接」任务后，可在此实时预览画面、显式接管操作并交还给 Bot 完成单次提交。</span>
+              </div>
+              <div class="stage-frame is-hidden" id="stage-frame" tabindex="0" aria-label="远程浏览器实时画面">
+                <img class="stage-img" id="stage-img" alt="BotGo 浏览器实时预览">
+              </div>
+            </div>
+
+            <div class="takeover-controls" id="takeover-controls">
+              <div class="ime-row">
+                <input type="text" class="input" id="ime-input" maxlength="120" autocomplete="off"
+                  placeholder="接管后在此输入中文/英文或粘贴文本，支持实时 IME 合成与回车提交" disabled>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-fill-text" disabled>覆盖写入</button>
+                <button type="button" class="btn btn-sm" id="btn-insert-text" disabled>追加输入</button>
+                <button type="button" class="btn btn-sm" id="btn-select-all" disabled>全选</button>
+              </div>
+              <div class="takeover-hint">
+                <span>提示：接管后可直接点击画面聚焦，或使用 <span class="kbd">Backspace</span> <span class="kbd">Delete</span> <span class="kbd">Enter</span> 方向键与中文输入法。</span>
+                <span class="mono" id="takeover-telemetry">serial: 0 · 心跳: 未启动</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Task Details & Event Timeline -->
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">执行回执与事件流</h2>
+              <span class="small mono muted" id="event-cursor-label">Last-Event-ID: 0</span>
+            </div>
+            <div class="card-body">
+              <div class="result-box is-hidden" id="task-result-box"></div>
+              <ul class="timeline" id="event-timeline">
+                <li class="empty-state">选中任务后将自动同步事件流并支持刷新断线续传</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Multi-Agent Team Board -->
+      <section id="view-team" class="team-grid is-hidden">
+        <div>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">多智能体 DAG 任务看板</h2>
+              <div class="btn-group">
+                <span class="small mono muted" id="team-stats-summary">待同步</span>
+                <button type="button" class="btn btn-sm" id="btn-team-refresh">刷新看板</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="team-list" id="team-dag-list">
+                <div class="empty-state">暂无团队任务</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">创建 DAG 任务</h2>
+            </div>
+            <div class="card-body">
+              <div class="field-col">
+                <label class="field-label" for="team-task-title">任务名称</label>
+                <input type="text" class="input" id="team-task-title" placeholder="例如：核对发票字段">
+              </div>
+              <div class="field-row">
+                <div class="field-col">
+                  <label class="field-label" for="team-task-assignee">执行者 (Assignee)</label>
+                  <input type="text" class="input" id="team-task-assignee" value="agent-worker" placeholder="agent-worker">
+                </div>
+                <div class="field-col">
+                  <label class="field-label" for="team-task-deps">前置依赖 ID（逗号分隔）</label>
+                  <input type="text" class="input" id="team-task-deps" placeholder="可选，如 t1,t2">
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-team-create">添加 DAG 任务</button>
+            </div>
+          </div>
+        </div>
+
+        <aside>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">职责分离验收器</h2>
+            </div>
+            <div class="card-body">
+              <div class="field-col">
+                <label class="field-label" for="team-acceptor-id">当前验收身份 (Acceptor ≠ Executor)</label>
+                <input type="text" class="input" id="team-acceptor-id" value="reviewer-human" placeholder="输入验收者标识">
+              </div>
+              <p class="small muted">系统强制校验：执行者不可自验收自身任务；若上下文基线版本已变更，陈旧验收将被拒绝。</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">团队信箱与 3 态回执</h2>
+              <span class="small muted" id="mailbox-count-label">0 条</span>
+            </div>
+            <div class="card-body">
+              <div class="field-row">
+                <input type="text" class="input" id="mailbox-to" placeholder="接收者 (如 agent-worker)">
+                <input type="text" class="input" id="mailbox-body" placeholder="发送团队消息">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-mailbox-send">发送</button>
+              </div>
+              <div class="divider"></div>
+              <div class="team-list" id="team-mailbox-list">
+                <div class="empty-state">暂无信箱消息</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

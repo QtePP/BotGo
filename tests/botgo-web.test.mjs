@@ -649,3 +649,196 @@ test('Sensitive page triggers recording/preview pause, blocks takeover/return, a
   await waitFor(() => app.hub.get(task.taskId)?.status === 'cancelled', { timeoutMs: 8000, label: 'blocked task cancelled' })
   await uiContext.close()
 })
+
+test('Lightweight /takeover mode, /api/plaza/snapshot, /api/network/state, POST /api/network/route, and compact plaza panel', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'botgo-web-plaza-'))
+  const app = await serve({ profile: root, dshFactory: createFakeDsh() })
+  const browser = await launchTestBrowser(root)
+  t.after(async () => {
+    await browser.close().catch(() => {})
+    await app.close().catch(() => {})
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  // 1. Verify GET /takeover serves HTML under strict CSP
+  const takeoverRes = await fetch(`${app.origin}/takeover?mode=takeover`)
+  assert.equal(takeoverRes.status, 200)
+  assert.ok((takeoverRes.headers.get('content-type') || '').includes('text/html'))
+  const csp = takeoverRes.headers.get('content-security-policy') || ''
+  assert.match(csp, /default-src 'none'/)
+  assert.match(csp, /frame-ancestors 'none'/)
+  assert.equal(takeoverRes.headers.get('x-frame-options'), 'DENY')
+
+  // 2. Seed persistent expert nodes, synaptic edge, and memories on hub.network
+  app.hub.network.registerNode({
+    botId: 'bot-router',
+    displayName: 'Router Bot',
+    domains: ['general'],
+    status: 'online',
+  })
+  app.hub.network.registerNode({
+    botId: 'bot-tax',
+    displayName: 'Tax Specialist',
+    domains: ['tax'],
+    status: 'online',
+  })
+  app.hub.network.setEdge({
+    fromBot: 'bot-router',
+    toBot: 'bot-tax',
+    domain: 'tax',
+    weight: 0.92,
+  })
+  const sess = app.hub.network.bindSession({ sessionId: 'sess-tax-1', botId: 'bot-tax' })
+  assert.equal(sess.botId, 'bot-tax')
+  app.hub.network.distillTrajectory({
+    botId: 'bot-tax',
+    sessionId: 'sess-tax-1',
+    domain: 'tax',
+    pattern: 'vat-filing',
+    steps: ['verify invoice totals', 'submit vat form'],
+    verifiedAcceptance: true,
+    executorId: 'bot-tax',
+    acceptedBy: 'bot-auditor',
+    authorizedShare: true,
+  })
+  app.hub.network.distillTrajectory({
+    botId: 'bot-tax',
+    sessionId: 'sess-tax-1',
+    domain: 'tax',
+    pattern: 'private-secret-draft',
+    steps: ['SECRET_TAX_TOKEN_9999'],
+    verifiedAcceptance: true,
+    executorId: 'bot-tax',
+    acceptedBy: 'bot-auditor',
+    authorizedShare: false,
+  })
+
+  // 3. Verify GET /api/network/state and POST /api/network/route
+  const netState = await apiReq(app.origin, '/api/network/state')
+  assert.equal(netState.status, 200)
+  assert.equal(netState.json.available, true)
+  assert.ok(netState.json.bots.length >= 2)
+  assert.ok(netState.json.edges.length >= 1)
+
+  const badRoute = await apiReq(app.origin, '/api/network/route', { method: 'POST', body: {} })
+  assert.equal(badRoute.status, 400)
+
+  const routeRes = await apiReq(app.origin, '/api/network/route', {
+    method: 'POST',
+    body: { domain: 'tax', fromBot: 'bot-router', maxHops: 4 },
+  })
+  assert.equal(routeRes.status, 200)
+  assert.equal(routeRes.json.available, true)
+  assert.equal(routeRes.json.found, true)
+  assert.equal(routeRes.json.matchedBot, 'bot-tax')
+  assert.deepEqual(routeRes.json.path, ['bot-router', 'bot-tax'])
+
+  // 4. Create a browser task so waiting_human appears in /api/plaza/snapshot
+  const created = await apiReq(app.origin, '/api/new', {
+    method: 'POST',
+    body: { kind: 'browser', requestId: 'plaza-takeover-1' },
+  })
+  assert.equal(created.status, 201)
+  const taskId = created.json.task.taskId
+  const runId = created.json.task.runId
+  await waitFor(() => {
+    const cur = app.hub.get(taskId)
+    return cur?.status === 'waiting_human' && cur.pageId ? cur : null
+  }, { timeoutMs: 20000, label: 'plaza task waiting_human' })
+
+  const snapRes = await apiReq(app.origin, '/api/plaza/snapshot')
+  assert.equal(snapRes.status, 200)
+  assert.equal(snapRes.json.nodeCard.protocol, 'botgo.peer/2')
+  assert.equal(snapRes.json.nodeCard.runtime, 'dsh')
+  assert.equal(snapRes.json.waitingHuman.length, 1)
+  const takeoverUrl = snapRes.json.waitingHuman[0].takeoverUrl
+  assert.ok(takeoverUrl.includes(`/takeover?taskId=${encodeURIComponent(taskId)}`))
+  assert.ok(takeoverUrl.includes(`runId=${encodeURIComponent(runId)}`))
+  assert.ok(takeoverUrl.includes('mode=takeover'))
+  assert.equal(JSON.stringify(snapRes.json).includes('SECRET_TAX_TOKEN_9999'), false, 'Snapshot must never leak private memory')
+
+  // 5. Standard workbench shows compact Bot Node & PeerNode Plaza badge/panel
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  const stdPage = await context.newPage()
+  const stdErrors = []
+  stdPage.on('pageerror', err => stdErrors.push(err.message))
+  stdPage.on('console', msg => {
+    if (msg.type() === 'error') stdErrors.push(msg.text())
+  })
+  await stdPage.goto(app.origin, { waitUntil: 'domcontentloaded' })
+  await stdPage.waitForFunction(() => {
+    const card = document.getElementById('network-plaza-card')
+    const pill = document.getElementById('pill-network')
+    return card && !card.classList.contains('is-hidden')
+      && pill && !pill.classList.contains('is-hidden')
+      && (document.getElementById('network-bots-list')?.textContent || '').includes('Tax Specialist')
+  }, { timeout: 10000 })
+  assert.deepEqual(stdErrors, [])
+  await stdPage.close()
+
+  // 6. Lightweight /takeover deep-link hides dashboard chrome and completes live takeover cleanly
+  const tkPage = await context.newPage()
+  const tkErrors = []
+  tkPage.on('pageerror', err => tkErrors.push(err.message))
+  tkPage.on('console', msg => {
+    if (msg.type() === 'error') tkErrors.push(msg.text())
+  })
+  await tkPage.addInitScript(() => {
+    window.__cspViolations = []
+    document.addEventListener('securitypolicyviolation', e => {
+      window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`)
+    })
+  })
+
+  await tkPage.goto(takeoverUrl, { waitUntil: 'domcontentloaded' })
+  await tkPage.waitForFunction(({ id, run }) => {
+    const hud = document.getElementById('hud-ids')?.textContent || ''
+    return document.body.classList.contains('mode-takeover')
+      && hud.includes(`task=${id}`)
+      && hud.includes(`run=${run}`)
+  }, { id: taskId, run: runId }, { timeout: 10000 })
+
+  const chromeCheck = await tkPage.evaluate(() => ({
+    sidebarHidden: getComputedStyle(document.getElementById('workbench-sidebar')).display === 'none',
+    timelineHidden: getComputedStyle(document.getElementById('timeline-card')).display === 'none',
+    navHidden: getComputedStyle(document.querySelector('.nav-tabs')).display === 'none',
+    panelStripHidden: getComputedStyle(document.querySelector('.panel-strip')).display === 'none',
+    takeoverPillVisible: !document.getElementById('pill-takeover-mode').classList.contains('is-hidden'),
+    fullLinkVisible: !document.getElementById('link-full-workbench').classList.contains('is-hidden'),
+  }))
+  assert.deepEqual(chromeCheck, {
+    sidebarHidden: true,
+    timelineHidden: true,
+    navHidden: true,
+    panelStripHidden: true,
+    takeoverPillVisible: true,
+    fullLinkVisible: true,
+  })
+
+  // Wait for live preview frame, take over, edit, return, and verify single submission
+  await tkPage.waitForFunction(() => {
+    const img = document.getElementById('stage-img')
+    const frame = document.getElementById('stage-frame')
+    return img && !frame.classList.contains('is-hidden') && img.src.startsWith('blob:') && img.naturalWidth > 0
+  }, { timeout: 15000 })
+
+  await tkPage.click('#btn-take')
+  await tkPage.waitForFunction(() => !document.getElementById('ime-input')?.disabled, { timeout: 8000 })
+  await tkPage.fill('#ime-input', '轻量接管确认')
+  await tkPage.click('#btn-fill-text')
+  await tkPage.waitForFunction(() => document.getElementById('takeover-telemetry')?.textContent?.includes('serial: 1'), { timeout: 8000 })
+  await tkPage.click('#btn-return')
+
+  const done = await waitFor(() => {
+    const cur = app.hub.get(taskId)
+    return cur?.status === 'completed' ? cur : null
+  }, { timeoutMs: 20000, label: 'takeover mode task completed' })
+  assert.equal(done.result.submissions, 1)
+  assert.equal(done.result.verified, true)
+  assert.equal(done.result.changed, true)
+
+  const tkCsp = await tkPage.evaluate(() => window.__cspViolations)
+  assert.deepEqual(tkCsp, [])
+  assert.deepEqual(tkErrors, [])
+  await context.close()
+})

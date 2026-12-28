@@ -3,6 +3,7 @@ import {Ledger, finished, correlation, kinds, problem} from './store.mjs'
 import {browserPool} from './browser/provider.mjs'
 import {createMailbox} from './team/mailbox.mjs'
 import {createTeamScheduler} from './team/scheduler.mjs'
+import {createBotNetwork} from './network/index.mjs'
 
 const atEnd = '本次操作已失效，请核对当前任务'
 const check=(v,msg=atEnd)=>{if(!v)throw problem(msg)}
@@ -13,10 +14,11 @@ const viewProof=r=>({id:r.receipt.id,turn:r.receipt.turn,tool:r.tool,
 
 /** Each active entry owns one DSH run lineage and at most one Chromium Page.
  * Queue and task state never belong to a Web tab. The tab only leases human input. */
-export function createHub({root,dsh,pool=browserPool({root}),leaseMs=18000,teamOptions={}}) {
+export function createHub({root,dsh,pool=browserPool({root}),leaseMs=18000,teamOptions={},networkOptions={}}) {
   const ledger=new Ledger(root),jobs=new Map()
   const mailbox=createMailbox({ledger})
   const team=createTeamScheduler({ledger,mailbox,...teamOptions})
+  const network=createBotNetwork({ledger,team,mailbox,...networkOptions})
   let closing=false
   const current=j=>jobs.get(j.taskId)===j&&!j.signal.aborted&&!closing
   const data=j=>{check(current(j));const t=ledger.get(j.taskId);check(t?.runId===j.runId&&!finished(t.status));return t}
@@ -221,7 +223,7 @@ export function createHub({root,dsh,pool=browserPool({root}),leaseMs=18000,teamO
   return {
     create,get:id=>ledger.get(id),list:()=>ledger.list(),events:(...a)=>ledger.events(...a),
     subscribe:f=>ledger.subscribe(f),streamEvents:(...a)=>ledger.streamEvents(...a),
-    subscribeStream:f=>ledger.subscribeStream(f),team,mailbox,
+    subscribeStream:f=>ledger.subscribeStream(f),team,mailbox,network,
     ack:(...a)=>ledger.ack(...a),cancel,capture,take,input,pulse,drop,giveBack,
     async close(){
       if(closing)return

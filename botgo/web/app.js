@@ -5,6 +5,11 @@ const SPECIAL_KEYS = new Set(['Backspace', 'Delete', 'Enter', 'ArrowLeft', 'Arro
 const FINISHED_STATUSES = new Set(['completed', 'failed', 'cancelled', 'interrupted'])
 const PREVIEWABLE_STATUSES = new Set(['running', 'waiting_human', 'human'])
 
+const urlParams = new URLSearchParams(window.location.search)
+const isTakeoverMode = window.location.pathname === '/takeover' || urlParams.get('mode') === 'takeover'
+const urlTaskId = urlParams.get('taskId') || null
+const urlRunId = urlParams.get('runId') || null
+
 const STATUS_LABELS = {
   queued: '排队中',
   running: '运行中',
@@ -60,6 +65,7 @@ const state = {
   globalSseAbort: null,
   pollTimer: null,
   teamState: { tasks: [], mailbox: [], stats: null },
+  networkState: { available: false, bots: [], edges: [], memories: [], stats: null },
 }
 
 const $ = id => document.getElementById(id)
@@ -743,7 +749,9 @@ function connectGlobalStream() {
         storageSet('globalLastEventId', numId)
       }
       if (event.startsWith('team.')) {
-        void refreshTeamState()
+        if (!isTakeoverMode) void refreshTeamState()
+      } else if (event.startsWith('network.') || event.startsWith('plaza.')) {
+        if (!isTakeoverMode) void refreshNetworkState()
       } else {
         try {
           const parsed = JSON.parse(data)
@@ -811,11 +819,14 @@ async function refreshState() {
     state.serverState = data
     state.tasks = Array.isArray(data.tasks) ? data.tasks : []
 
-    // Recover persisted taskId/runId on first load or if selection disappeared
+    // Recover deep-linked or persisted taskId/runId on first load or if selection disappeared
     if (!state.selectedTaskId) {
+      const deepLinked = urlTaskId
+        ? state.tasks.find(t => t.taskId === urlTaskId && (!urlRunId || t.runId === urlRunId))
+        : null
       const saved = storageGet('selectedTask', null)
       const matched = saved && state.tasks.find(t => t.taskId === saved.taskId && t.runId === saved.runId)
-      const fallback = matched || state.tasks.find(t => !FINISHED_STATUSES.has(t.status)) || state.tasks[0]
+      const fallback = deepLinked || matched || state.tasks.find(t => !FINISHED_STATUSES.has(t.status)) || state.tasks[0]
       if (fallback) {
         state.selectedTaskId = fallback.taskId
         state.selectedRunId = fallback.runId
@@ -1031,6 +1042,92 @@ async function cancelTask() {
   } finally {
     if (state.frameSuspendedKey === suspendKey) {
       state.frameSuspendedKey = null
+    }
+  }
+}
+
+/* ---------- Compact Bot Node & PeerNode Plaza Panel ---------- */
+
+async function refreshNetworkState() {
+  if (isTakeoverMode) return
+  try {
+    const data = await apiGet('/api/network/state')
+    state.networkState = {
+      available: Boolean(data?.available),
+      bots: Array.isArray(data?.bots) ? data.bots : [],
+      edges: Array.isArray(data?.edges) ? data.edges : [],
+      memories: Array.isArray(data?.memories) ? data.memories : [],
+      stats: data?.stats && typeof data.stats === 'object' ? data.stats : null,
+    }
+    renderNetworkPanel()
+  } catch {
+    // Gracefully hide panel if network endpoint is unavailable
+    $('network-plaza-card')?.classList.add('is-hidden')
+    $('pill-network')?.classList.add('is-hidden')
+  }
+}
+
+function renderNetworkPanel() {
+  const card = $('network-plaza-card')
+  const pill = $('pill-network')
+  const pillText = $('network-pill-text')
+  if (!card || isTakeoverMode) return
+
+  const { available, bots, edges, stats } = state.networkState
+  if (!available || (bots.length === 0 && edges.length === 0)) {
+    card.classList.add('is-hidden')
+    pill?.classList.add('is-hidden')
+    return
+  }
+
+  card.classList.remove('is-hidden')
+  if (pill && pillText) {
+    pill.classList.remove('is-hidden')
+    pillText.textContent = `专家节点: ${bots.length} · 突触: ${edges.length}`
+  }
+
+  const statsEl = $('network-stats-row')
+  if (statsEl) {
+    const reuseText = stats?.expertReuseRate != null
+      ? `复用率 ${Math.round(Number(stats.expertReuseRate) * 100)}%`
+      : `专家复用 ${stats?.reuseCount ?? 0} 次`
+    const avgHops = stats?.avgHops != null ? Number(stats.avgHops).toFixed(1) : '-'
+    const routeText = stats?.totalRoutes != null ? ` · 路由 ${stats.foundRoutes ?? 0}/${stats.totalRoutes}` : ''
+    statsEl.textContent = `${reuseText} · 平均跳数 ${avgHops}${routeText} · 共享记忆 ${stats?.sharedMemoryCount ?? 0}`
+  }
+
+  const botsEl = $('network-bots-list')
+  if (botsEl) {
+    botsEl.textContent = ''
+    for (const bot of bots.slice(0, 4)) {
+      const row = document.createElement('div')
+      row.className = 'network-row'
+      const name = document.createElement('span')
+      name.textContent = bot.displayName || bot.botId
+      const tag = document.createElement('span')
+      tag.className = 'network-tag'
+      const domains = Array.isArray(bot.domains) && bot.domains.length > 0 ? bot.domains.slice(0, 2).join(', ') : (bot.status || 'idle')
+      tag.textContent = domains
+      row.append(name, tag)
+      botsEl.appendChild(row)
+    }
+  }
+
+  const edgesEl = $('network-edges-list')
+  if (edgesEl) {
+    edgesEl.textContent = ''
+    const topEdges = [...edges].sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0)).slice(0, 4)
+    for (const edge of topEdges) {
+      const row = document.createElement('div')
+      row.className = 'network-row'
+      const route = document.createElement('span')
+      route.className = 'mono'
+      route.textContent = `${edge.fromBot} → ${edge.toBot}`
+      const tag = document.createElement('span')
+      tag.className = 'network-tag'
+      tag.textContent = `${edge.domain || '*'} · ${Number(edge.weight || 0).toFixed(2)}`
+      row.append(route, tag)
+      edgesEl.appendChild(row)
     }
   }
 }
@@ -1493,17 +1590,34 @@ function bindEvents() {
   })
 }
 
+function applyMode() {
+  document.body.classList.toggle('mode-takeover', isTakeoverMode)
+  $('pill-takeover-mode')?.classList.toggle('is-hidden', !isTakeoverMode)
+  $('link-full-workbench')?.classList.toggle('is-hidden', !isTakeoverMode)
+  if (isTakeoverMode) {
+    document.title = 'BotGo · 人工接管'
+  }
+}
+
 async function init() {
+  applyMode()
   bindEvents()
   setZoom(storageGet('zoom', 100))
-  setActiveTab(storageGet('activeTab', 'workbench'))
-  await Promise.all([refreshState(), refreshTeamState()])
+  setActiveTab(isTakeoverMode ? 'workbench' : storageGet('activeTab', 'workbench'))
+  if (isTakeoverMode) {
+    await refreshState()
+  } else {
+    await Promise.all([refreshState(), refreshTeamState(), refreshNetworkState()])
+  }
   connectGlobalStream()
 
   // Background safety poll in case SSE is unavailable
   state.pollTimer = setInterval(() => {
     void refreshState()
-    if (state.activeTab === 'team') void refreshTeamState()
+    if (!isTakeoverMode) {
+      if (state.activeTab === 'team') void refreshTeamState()
+      void refreshNetworkState()
+    }
   }, 5000)
 }
 

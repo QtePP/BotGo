@@ -9,7 +9,7 @@ import {createDsh} from './dsh/index.mjs'
 import {problem,checkId,correlation} from './store.mjs'
 import {viewport} from './browser/provider.mjs'
 
-const staticFiles=new Map([['/','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/icon.svg','icon.svg']])
+const staticFiles=new Map([['/','index.html'],['/takeover','index.html'],['/app.js','app.js'],['/style.css','style.css'],['/icon.svg','icon.svg']])
 const types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'}
 const textHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
   'Cross-Origin-Resource-Policy':'same-origin','X-Frame-Options':'DENY',
@@ -28,6 +28,142 @@ async function body(req){
 function publicDsh(dsh){
   const {status,ready,version,plugins,connectors,tools}=dsh.info()
   return {status,ready,version,pluginCount:plugins?.length??0,connectorCount:connectors?.length??0,toolCount:tools?.length??0}
+}
+function emptyNetworkState(){
+  return {
+    available:false,
+    bots:[],
+    edges:[],
+    memories:[],
+    routingLogs:[],
+    stats:{botCount:0,onlineBots:0,edgeCount:0,memoryCount:0,sharedMemoryCount:0,totalRoutes:0,foundRoutes:0,avgHops:0,reuseCount:0},
+  }
+}
+function readNetworkState(hub){
+  const net=hub?.network
+  if(!net)return emptyNetworkState()
+  const raw=typeof net.state==='function'?net.state()
+    :typeof net.snapshot==='function'?net.snapshot()
+    :typeof net.plazaSummary==='function'?net.plazaSummary()
+    :null
+  if(!raw||typeof raw!=='object')return emptyNetworkState()
+  return {
+    available:true,
+    bots:Array.isArray(raw.bots)?raw.bots:[],
+    edges:Array.isArray(raw.edges)?raw.edges:[],
+    memories:Array.isArray(raw.memories)?raw.memories:[],
+    routingLogs:Array.isArray(raw.routingLogs)?raw.routingLogs:[],
+    stats:raw.stats&&typeof raw.stats==='object'?raw.stats:{},
+  }
+}
+function buildTakeoverUrl(origin,taskId,runId){
+  const q=`taskId=${encodeURIComponent(taskId)}&runId=${encodeURIComponent(runId)}&mode=takeover`
+  return origin?`${origin}/takeover?${q}`:`/takeover?${q}`
+}
+function buildPlazaSnapshot(hub,dsh,origin){
+  const dshInfo=publicDsh(dsh)
+  const netRaw=hub?.network?.plazaSummary?.()??hub?.network?.state?.()??null
+  const rawBots=Array.isArray(netRaw?.bots)?netRaw.bots:[]
+  const rawEdges=Array.isArray(netRaw?.edges)?netRaw.edges:[]
+  const domains=[...new Set(rawBots.flatMap(b=>Array.isArray(b.domains)?b.domains:[]).filter(d=>typeof d==='string'))]
+  const bots=rawBots.slice(0,24).map(b=>({
+    botId:b.botId,
+    displayName:b.displayName||b.botId,
+    runtime:b.runtime||'dsh',
+    status:b.status||'idle',
+    domains:Array.isArray(b.domains)?b.domains:[],
+    capabilities:b.capabilities&&typeof b.capabilities==='object'?b.capabilities:undefined,
+    stats:b.stats&&typeof b.stats==='object'?b.stats:{},
+    memoryCount:Number(b.memoryCount)||0,
+    sharedMemoryCount:Number(b.sharedMemoryCount)||0,
+  }))
+  const edges=[...rawEdges]
+    .sort((a,b)=>(Number(b.weight)||0)-(Number(a.weight)||0))
+    .slice(0,12)
+    .map(e=>({
+      fromBot:e.fromBot,
+      toBot:e.toBot,
+      domain:e.domain,
+      weight:Number(e.weight)||0,
+      successCount:Number(e.successCount)||0,
+      failCount:Number(e.failCount)||0,
+      avgLatencyMs:Number(e.avgLatencyMs)||0,
+    }))
+  const tasks=hub.list().map(t=>({
+    taskId:t.taskId,
+    runId:t.runId,
+    sessionId:t.sessionId,
+    turnId:t.runId,
+    source:t.source,
+    kind:t.kind,
+    status:t.status,
+    controller:t.controller,
+    seq:t.seq,
+    blocked:t.blocked===true,
+    acknowledged:t.acknowledged===true,
+    takeoverUrl:t.status==='waiting_human'||t.status==='human'?buildTakeoverUrl(origin,t.taskId,t.runId):null,
+  }))
+  const waitingHuman=tasks
+    .filter(t=>t.status==='waiting_human')
+    .map(t=>({
+      taskId:t.taskId,
+      runId:t.runId,
+      sessionId:t.sessionId,
+      status:t.status,
+      seq:t.seq,
+      takeoverUrl:t.takeoverUrl,
+    }))
+  const teamSnap=hub.team?.snapshot?.()||{tasks:[],mailbox:[],stats:{}}
+  const teamTasks=Array.isArray(teamSnap.tasks)?teamSnap.tasks:[]
+  const mailList=Array.isArray(teamSnap.mailbox)?teamSnap.mailbox:[]
+  const streamRows=typeof hub.streamEvents==='function'?hub.streamEvents(0):[]
+  const seq=streamRows.length?streamRows[streamRows.length-1].seq:tasks.reduce((m,t)=>Math.max(m,Number(t.seq)||0),0)
+  return {
+    nodeCard:{
+      nodeId:'botgo-local',
+      botId:bots[0]?.botId||'botgo-dsh',
+      displayName:'BotGo Local Runtime',
+      runtime:'dsh',
+      protocol:'botgo.peer/2',
+      status:dshInfo.ready?'online':(dshInfo.status==='starting'?'idle':'offline'),
+      domains,
+      capabilities:{
+        skills:[],
+        tools:dshInfo.toolCount,
+        plugins:dshInfo.pluginCount,
+        topics:['browser-takeover','dsh-runtime','team-dag'],
+      },
+      takeoverUrl:origin?`${origin}/takeover?mode=takeover`:'/takeover?mode=takeover',
+    },
+    tasks,
+    waitingHuman,
+    team:{
+      summary:teamSnap.stats&&typeof teamSnap.stats==='object'?teamSnap.stats:{},
+      dag:teamTasks.map(t=>({
+        taskId:t.taskId,
+        status:t.status,
+        deps:Array.isArray(t.deps)?t.deps:[],
+        assignee:t.assignee||t.executorId||null,
+        acceptor:t.acceptor||t.acceptorId||null,
+        version:t.version??1,
+        attempts:t.attempts??0,
+      })),
+    },
+    mailbox:{
+      total:mailList.length,
+      pending:mailList.filter(m=>m.state==='queued').length,
+      delivered:mailList.filter(m=>m.state==='delivered').length,
+      acked:mailList.filter(m=>m.state==='acked').length,
+    },
+    network:{
+      available:Boolean(hub?.network),
+      bots,
+      edges,
+      stats:netRaw?.stats&&typeof netRaw.stats==='object'?netRaw.stats:{botCount:bots.length,edgeCount:rawEdges.length},
+    },
+    seq,
+    at:Date.now(),
+  }
 }
 const allowedPanels=new Set(['agent','overview','todos','portals','studio','cases','ops','hilog','sessions'])
 
@@ -56,6 +192,8 @@ export async function serve({profile,bundle,dshFactory=createDsh,pool,leaseMs,on
         if(path==='/api/state')return reply(200,{product:'BotGo',version:'0.3.0',dsh:publicDsh(dsh),cua:cua.status(),viewport,
           tasks:hub.list(),protocol:'botgo.peer/1'})
         if(path==='/api/team/state')return reply(200,hub.team.snapshot())
+        if(path==='/api/network/state')return reply(200,readNetworkState(hub))
+        if(path==='/api/plaza/snapshot')return reply(200,buildPlazaSnapshot(hub,dsh,origin))
         if(path==='/api/events'){
           const wantsSse=(h.accept||'').includes('text/event-stream')||url.searchParams.get('stream')==='1'
           const rawCursor=h['last-event-id']??url.searchParams.get('lastEventId')??url.searchParams.get('after')??'0'
@@ -147,6 +285,23 @@ export async function serve({profile,bundle,dshFactory=createDsh,pool,leaseMs,on
       }
       if(path==='/api/team/mailbox/deliver')return reply(200,hub.mailbox.deliver(json.id??json.deliveryKey,{recipient:json.recipient}))
       if(path==='/api/team/mailbox/ack')return reply(200,hub.mailbox.ack(json.id??json.deliveryKey,{recipient:json.recipient,note:json.note}))
+      if(path==='/api/network/route'){
+        const net=hub?.network
+        if(!net||typeof net.route!=='function'){
+          return reply(200,{available:false,found:false,matchedBot:null,targetBot:null,path:[],hops:0,confidence:0,referredBy:null,candidates:[]})
+        }
+        if(typeof json.domain!=='string'||!json.domain.trim())throw problem('缺少路由领域 domain',400)
+        const result=await net.route({
+          domain:json.domain.trim(),
+          fromBot:typeof json.fromBot==='string'&&json.fromBot.trim()?json.fromBot.trim():undefined,
+          maxHops:Number.isSafeInteger(json.maxHops)?json.maxHops:undefined,
+          visited:Array.isArray(json.visited)?json.visited.filter(v=>typeof v==='string'):undefined,
+          pattern:typeof json.pattern==='string'&&json.pattern.trim()?json.pattern.trim():undefined,
+          taskId:typeof json.taskId==='string'&&json.taskId.trim()?json.taskId.trim():undefined,
+          recordReuse:typeof json.recordReuse==='boolean'?json.recordReuse:undefined,
+        })
+        return reply(200,{available:true,...result})
+      }
       const t=hub.get(id)
       if(!t||t.runId!==run)throw problem('任务已变化',409)
       switch(path){
